@@ -3,11 +3,13 @@ import time
 import win32event
 import win32service
 import win32serviceutil
+from config import DEFAULT_DB_PATH, ensure_data_dir
 
 from app_blocker import AppBlocker
 from db_cache import LocalCacheDB
 from service_runner import AgentRunner
 from time_tracker import ScreenTimeTracker
+
 
 
 class OGKAgentWindowsService(win32serviceutil.ServiceFramework):
@@ -26,7 +28,14 @@ class OGKAgentWindowsService(win32serviceutil.ServiceFramework):
             blocker=AppBlocker(dry_run=True),
             cache_db=LocalCacheDB("ogk_service_cache.db"),
         )
+        ensure_data_dir()
+        self.runner = AgentRunner(
+            tracker=ScreenTimeTracker(),
+            blocker=AppBlocker(dry_run=True),
+            cache_db=LocalCacheDB(str(DEFAULT_DB_PATH)),
+    )
         self.runner.mark_tray_alive()
+
 
     def SvcStop(self):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)

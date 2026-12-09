@@ -95,3 +95,12 @@ Bạn đã chạy thử `sync_crypto.py` xong chưa, hay muốn sang làm tiếp
   * Nối với **cấu hình thư mục & quyền Windows**: Chuyển đường dẫn DB sang thư mục cấu hình trong `ProgramData` có ACL chỉ cho `SYSTEM` và `Administrators` ghi, cấu hình Service Recovery Options tự khởi động lại khi lỗi[cite: 1].
   * Nối với **`ogk-tray` & `api_client.py`**: Cập nhật trạng thái Tray UI qua IPC thay vì chỉ gọi giả lập, đồng bộ heartbeat/policy/events/WebSocket với server của Sang[cite: 1, 2].
   * Nối với **đóng gói PyInstaller**: Build thành file `.exe` để chạy ổn định trên Windows 10/11 (x64) với tài khoản trẻ không có quyền Admin[cite: 1].
+
+  ## 12. Thư mục `ProgramData`, quyền ACL & DPAPI (`dpapi_store.py` — Bước 12)
+* **Đã làm:** Tạo `C:\ProgramData\OGK\Agent`, khóa ACL qua `icacls` chỉ cho `SYSTEM` và `Administrators` toàn quyền, viết `dpapi_store.py` mã hóa cấu hình nhạy cảm bằng DPAPI và trỏ `config.py` / `win_service.py` sang `DEFAULT_DB_PATH`.
+* **Mục đích:** Tách dữ liệu vận hành khỏi thư mục mã nguồn và ngăn tài khoản người dùng thường sửa/xóa DB hoặc đọc trộm khóa.
+
+## 13. Đóng gói `.exe` bằng PyInstaller & Service Recovery (Bước 13)
+* **Đã làm:** Đóng gói `win_service.py` thành `dist\OGKAgentService.exe` bằng PyInstaller (`--onefile`, `--hidden-import=win32timezone`, `cryptography`, `sqlite3`) và cấu hình `sc.exe failure` tự khởi động lại khi gặp sự cố.
+* **Mục đích:** Tạo bản thực thi độc lập chạy trên Windows 10/11 (x64) và tăng khả năng tự phục hồi của dịch vụ nền.
+* **Lưu ý khi ráp code:** Sau khi hoàn tất phần ráp API/WebSocket/IPC thật của Sang và Tray UI, cần chạy lại lệnh PyInstaller để cập nhật bản `.exe` mới nhất.
