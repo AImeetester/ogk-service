@@ -41,6 +41,20 @@ class AgentRunner:
         self.policy_fetched_at: datetime | None = datetime.now(timezone.utc)
         self._stop_requested = False
 
+        # Cờ chống gửi trùng thông báo sang Tray
+        self._warned_5m = False
+        self._notified_locked = False
+
+        # Cầu nối IPC sang Tray (được win_service.py gán vào) + cờ chống lặp thông báo
+        self.ipc_bridge = None
+        self._notified_locked = False
+        self._last_warning_rem: int | None = None
+
+    def _emit_tray_notice(self, notice: dict) -> None:
+        bridge = getattr(self, "ipc_bridge", None)
+        if bridge is not None:
+            bridge.push_notice(notice)
+
     def mark_tray_alive(self, now_mono: float | None = None) -> None:
         self.last_tray_seen_mono = time.monotonic() if now_mono is None else now_mono
 
@@ -61,6 +75,36 @@ class AgentRunner:
             idempotency_key=key,
         )
         self.cache_db.enqueue_event(ev, idempotency_key=key)
+
+        def get_tray_snapshot(self) -> dict:
+            enrolled = bool(getattr(self, "enrolled", False))
+            if hasattr(self.cache_db, "is_enrolled"):
+                enrolled = bool(self.cache_db.is_enrolled())
+
+            return {
+                "enrolled": enrolled,
+                "applies_to_this_user": bool(getattr(self, "applies_to_this_user", True)),
+                "remaining_sec": getattr(self, "remaining_sec", None),
+                "should_lock": bool(getattr(self, "should_lock", False)),
+                "lock_reason": getattr(self, "lock_reason", None),
+                "grace_remaining_sec": getattr(self, "grace_remaining_sec", None),
+            }
+
+
+    def get_transparency_payload(self) -> dict:
+        # TODO: Thay bằng dữ liệu truy vấn từ db_cache.py / time_tracker.py cho ngày hiện tại
+        if hasattr(self.cache_db, "get_today_transparency"):
+            data = self.cache_db.get_today_transparency()
+        else:
+            data = {}
+
+        return {
+            "used_sec": int(data.get("used_sec", 0)),
+            "top_apps": data.get("top_apps", []),
+            "top_domains": data.get("top_domains", []),
+            "blocked_count": int(data.get("blocked_count", 0)),
+            "rule_changes": data.get("rule_changes", []),
+        }
 
     def run_once(self, is_screen_locked: bool = False, now_mono: float | None = None) -> dict:
         now_mono = time.monotonic() if now_mono is None else now_mono
@@ -87,21 +131,49 @@ class AgentRunner:
             now_mono=now_mono,
             now_wall=now_utc,
         )
+        rem_sec = t_res.get("remaining_sec")
         for ev in t_res.get("events", []):
             if ev.get("type") == "quota_warning":
                 self._record_event("quota_warning", "daily_quota", ts_iso, duration_sec=t_res["remaining_sec"])
+                if rem_sec is not None and rem_sec != self._last_warning_rem:
+                    self._last_warning_rem = int(rem_sec)
+                    self._emit_tray_notice({
+                        "type": "quota_warning",
+                        "remaining_sec": int(rem_sec),
+                    })
 
         # 4. Quét & áp dụng luật chặn ứng dụng
         blocked_apps = self.blocker.scan_and_enforce()
         for item in blocked_apps:
-            self._record_event("blocked_app", item["name"] or "unknown.exe", ts_iso, duration_sec=0)
+            app_name = item["name"] or "unknown.exe"
+            self._record_event("blocked_app", app_name, ts_iso, duration_sec=0)
+            self._emit_tray_notice({
+                "type": "blocked_app",
+                "subject": app_name,
+                "reason": item.get("reason") or "Ứng dụng đang bị chặn theo chính sách",
+                "set_by": item.get("set_by") or "parent",
+            })
 
         should_lock = bool(t_res["should_lock"] or force_lock_by_expiry)
         lock_reason = "policy_expired_fail_closed" if force_lock_by_expiry else t_res["lock_reason"]
 
         if should_lock:
             self._record_event("locked", lock_reason or "policy_lock", ts_iso, duration_sec=0)
+            if not self._notified_locked:
+                self._notified_locked = True
+                self._emit_tray_notice({
+                    "type": "locked",
+                    "reason": lock_reason or "daily_quota_exhausted",
+                })
+        else:
+            self._notified_locked = False
 
+        self.remaining_sec = t_res.get("remaining_sec")
+        self.should_lock = should_lock
+        self.lock_reason = lock_reason
+        self.grace_remaining_sec = t_res.get("grace_remaining_sec")
+
+        
         return {
             "status": "ok",
             "should_stop": False,
@@ -131,7 +203,7 @@ if __name__ == "__main__":
         blocker=AppBlocker(dry_run=True),
         cache_db=LocalCacheDB("ogk_runner_test.db"),
         max_offline_days=3,
-        expired_policy_fail_closed=False,  # Nhóm tự quyết định fail-open hay fail-closed để bảo vệ khi vấn đáp
+        expired_policy_fail_closed=False,
     )
     runner.mark_tray_alive()
     results = runner.run_loop(max_cycles=2, sleep_sec=0.1)

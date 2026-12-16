@@ -104,3 +104,15 @@ Bạn đã chạy thử `sync_crypto.py` xong chưa, hay muốn sang làm tiếp
 * **Đã làm:** Đóng gói `win_service.py` thành `dist\OGKAgentService.exe` bằng PyInstaller (`--onefile`, `--hidden-import=win32timezone`, `cryptography`, `sqlite3`) và cấu hình `sc.exe failure` tự khởi động lại khi gặp sự cố.
 * **Mục đích:** Tạo bản thực thi độc lập chạy trên Windows 10/11 (x64) và tăng khả năng tự phục hồi của dịch vụ nền.
 * **Lưu ý khi ráp code:** Sau khi hoàn tất phần ráp API/WebSocket/IPC thật của Sang và Tray UI, cần chạy lại lệnh PyInstaller để cập nhật bản `.exe` mới nhất.
+
+## Tích hợp Local IPC với OGK Tray (`tray_ipc.py`)
+
+* **Địa chỉ & cổng lắng nghe:** `http://127.0.0.1:47811` (chỉ bind `127.0.0.1`, chạy luồng nền `TrayIPCServerThread` bằng FastAPI + Uvicorn).
+* **Token xác thực:** Tự sinh token ngẫu nhiên mỗi lần khởi động IPC, lưu tại `C:\ProgramData\OGK\Tray\ipc_token.txt` và kiểm tra header `X-OGK-Token` trên mọi request từ Tray.
+* **Các endpoint IPC:**
+  * `POST /v1/tray/heartbeat`: Nhận `{"windows_user": ...}`, trả `enrolled`, `applies_to_this_user`, `remaining_sec`, `should_lock`, `lock_reason` (bao gồm `"grace_period_60s"` khi ân hạn), `grace_remaining_sec`, và `notices` (mỗi notice phát một lần rồi xóa khỏi hàng đợi).
+  * `POST /v1/tray/requests`: Nhận `{"type": "more_time" | "wrong_block", "subject": ..., "minutes": ..., "note": ...}`, trả `202` kèm `request_id` hoặc lỗi có mã `TOO_MANY_PENDING` khi vượt giới hạn chờ.
+  * `POST /v1/tray/transparency`: Trả `used_sec`, `top_apps` (`name`, `used_sec`), `top_domains` (`domain`, `count`), `blocked_count`, và `rule_changes` (`at`, `set_by`, `what`, `old`, `new`).
+  * `POST /v1/tray/enroll`: Nhận `{"code": ..., "windows_user": ...}`, trả mã trạng thái `200`, `409`, `422`, hoặc `501`.
+* **Vòng đời & thông báo (`notices`):** `TrayIPCServerThread` khởi động trước `WaitForSingleObject` trong `SvcDoRun` và dừng trong `SvcStop`; `AgentRunner` gắn `ipc_bridge` và gọi `push_notice(...)` kèm cờ chống lặp (`_warned_5m`, `_notified_locked`, v.v.) cho các sự kiện `quota_warning`, `blocked_app`, `blocked_domain`, `locked`, `request_answered`, và `time_added`.
+

@@ -117,8 +117,12 @@ class ScreenTimeTracker:
                 lock_reason = "grace_period_60s"
             else:
                 should_lock = True
-                lock_reason = "daily_quota_exhausted"
 
+        grace_remaining_sec = None
+        if lock_reason == "grace_period_60s":
+            grace_remaining_sec = max(0, int(self.grace_period_sec - self.grace_used_sec))
+
+              
         return {
             "used_sec": int(self.used_sec),
             "counted_sec": round(counted_sec, 2),
@@ -129,6 +133,7 @@ class ScreenTimeTracker:
             "should_lock": should_lock,
             "lock_reason": lock_reason,
             "events": events,
+            "grace_remaining_sec": grace_remaining_sec,
         }
 
 
