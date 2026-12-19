@@ -1,245 +1,277 @@
-from datetime import datetime, timedelta, timezone
+"""Bộ điều phối thực thi trên máy của trẻ.
+
+Mỗi nhịp (2 giây) AgentRunner:
+  1. Tray vắng quá 15 giây -> tạm dừng thực thi (không đếm, không chặn, không khóa), ghi nhận cho phụ huynh.
+     Không tắt Service (lúc mới bật máy chưa ai đăng nhập thì chưa có Tray) - đặc tả IPC mục 8.1.
+  2. Tài khoản đang dùng không phải của trẻ -> không áp luật (mục 8.2).
+  3. Đếm giờ (time_tracker), quyết định khóa, cảnh báo 10/5/1 phút, ân hạn 60 giây.
+  4. Quét tiến trình: chặn theo luật, ghi app_start/app_stop.
+Lệnh khẩn, chính sách mới, quyết định của DNS proxy đi vào qua các hàm on_*/apply_*.
+
+Mất mạng bao lâu cũng tiếp tục thực thi chính sách đã ký gần nhất, không bao giờ nới lỏng
+(lựa chọn của nhóm cho mục 2.3 của đề, khớp agent-sync-protocol của server).
+"""
+from __future__ import annotations
+
+import threading
 import time
+from datetime import datetime
 
-from app_blocker import AppBlocker
+from app_blocker import AppBlocker, ProcessWatcher
 from db_cache import LocalCacheDB
-from sync_crypto import build_event_with_key
-from time_tracker import ScreenTimeTracker
+from domain_filter import DomainPolicyFilter
+from policy import EffectivePolicy
+from time_tracker import IDLE_THRESHOLD_SEC, ScreenTimeTracker, TrustedClock, get_tz, iso_z
 
-
-def is_policy_expired(fetched_at: datetime | None, now_utc: datetime, max_offline_days: int = 3) -> bool:
-    """Kiểm tra chính sách đã quá N ngày chưa nhận cập nhật từ server hay chưa."""
-    if fetched_at is None:
-        return True
-    return (now_utc - fetched_at) > timedelta(days=max_offline_days)
+EVENT_TYPES = {"app_start", "app_stop", "domain_query", "blocked_app", "blocked_domain",
+               "quota_warning", "locked", "unlock_request", "override_granted"}
 
 
 class AgentRunner:
-    def __init__(
-        self,
-        tracker: ScreenTimeTracker,
-        blocker: AppBlocker,
-        cache_db: LocalCacheDB,
-        device_id: str = "dev-local-01",
-        child_id: str = "child-local-01",
-        policy_id: str = "pol-local-v1",
-        max_offline_days: int = 3,
-        expired_policy_fail_closed: bool = False,
-        tray_heartbeat_timeout_sec: float = 15.0,
-    ):
-        self.tracker = tracker
-        self.blocker = blocker
-        self.cache_db = cache_db
-        self.device_id = device_id
-        self.child_id = child_id
-        self.policy_id = policy_id
-        self.max_offline_days = max_offline_days
-        self.expired_policy_fail_closed = expired_policy_fail_closed
-        self.tray_heartbeat_timeout_sec = tray_heartbeat_timeout_sec
+    def __init__(self, store: LocalCacheDB, clock: TrustedClock, *, child_windows_user: str = "",
+                 enforce_app_block: bool = True, tray_timeout_sec: float = 15.0,
+                 internal_allow: set[str] | None = None):
+        self.store = store
+        self.clock = clock
+        self.child_windows_user = child_windows_user
+        self.tray_timeout_sec = tray_timeout_sec
+        self._lock = threading.RLock()
 
-        self.last_tray_seen_mono: float = time.monotonic()
-        self.policy_fetched_at: datetime | None = datetime.now(timezone.utc)
-        self._stop_requested = False
+        self.device_id: str | None = None
+        self.child_id: str | None = None
+        self.enrolled = False
 
-        # Cờ chống gửi trùng thông báo sang Tray
-        self._warned_5m = False
-        self._notified_locked = False
+        self.policy = EffectivePolicy.server_default()
+        self.tracker = ScreenTimeTracker(store, self.policy.quota, get_tz(store.kv_get("time_zone")))
+        self.domain_filter = DomainPolicyFilter(self.policy, internal_allow=internal_allow)
+        self.blocker = AppBlocker(self.policy, dry_run=not enforce_app_block)
+        self.watcher = ProcessWatcher(self.blocker)
 
-        # Cầu nối IPC sang Tray (được win_service.py gán vào) + cờ chống lặp thông báo
+        self.command_locked: bool = bool(store.kv_get("command_locked", False))
         self.ipc_bridge = None
-        self._notified_locked = False
-        self._last_warning_rem: int | None = None
 
-        self.enrolled: bool = False
-        self.applies_to_this_user: bool = True
-        self.remaining_sec: int | None = None
-        self.should_lock: bool = False
-        self.lock_reason: str | None = None
-        self.grace_remaining_sec: int | None = None
+        # Trạng thái phiên Windows (win_service cập nhật) và Tray
+        self.session_user: str | None = None
+        self.session_locked: bool = False
+        self.last_tray_seen: float | None = None
+        self.tray_windows_user: str | None = None
+        self.tray_idle_sec: float | None = None
+        self.paused = True
 
-    def _emit_tray_notice(self, notice: dict) -> None:
-        bridge = getattr(self, "ipc_bridge", None)
-        if bridge is not None:
-            bridge.push_notice(notice)
+        self.snapshot: dict = {"enrolled": False, "applies_to_this_user": True, "remaining_sec": None,
+                               "should_lock": False, "lock_reason": None, "grace_remaining_sec": None,
+                               "state": "IDLE", "used_sec": 0, "local_date": None}
+        self._throttle: dict[tuple, float] = {}
+        self._tray_session_started: float | None = None
+        self._last_scan = 0.0
 
-    def mark_tray_alive(self, now_mono: float | None = None) -> None:
-        self.last_tray_seen_mono = time.monotonic() if now_mono is None else now_mono
+    # ----------------------------------------------------------- danh tính
+    def set_identity(self, device_id: str | None, child_id: str | None) -> None:
+        with self._lock:
+            self.device_id, self.child_id = device_id, child_id
+            self.enrolled = bool(device_id and child_id)
 
-    def is_tray_visible_and_alive(self, now_mono: float | None = None) -> bool:
-        now_mono = time.monotonic() if now_mono is None else now_mono
-        return (now_mono - self.last_tray_seen_mono) <= self.tray_heartbeat_timeout_sec
+    def load_cached_policy(self, policy: EffectivePolicy | None) -> None:
+        if policy is not None:
+            self.apply_policy(policy)
 
-    def _record_event(self, event_type: str, subject: str, ts_iso: str, duration_sec: int = 0) -> None:
-        key = f"{self.device_id}:{event_type}:{subject}:{ts_iso}:{duration_sec}"
-        ev = build_event_with_key(
-            device_id=self.device_id,
-            child_id=self.child_id,
-            event_type=event_type,
-            subject=subject,
-            ts=ts_iso,
-            duration_sec=duration_sec,
-            policy_id=self.policy_id,
-            idempotency_key=key,
-        )
-        self.cache_db.enqueue_event(ev, idempotency_key=key)
+    def apply_policy(self, policy: EffectivePolicy) -> None:
+        with self._lock:
+            self.policy = policy
+            if policy.time_zone:
+                self.store.kv_set("time_zone", policy.time_zone)
+            tz = get_tz(policy.time_zone or self.store.kv_get("time_zone"))
+            self.tracker.set_policy(policy.quota, tz)
+            self.domain_filter.set_policy(policy)
+            self.blocker.set_policy(policy)
 
-    def on_enrolled(self, payload: dict | None = None) -> None:
-        info = payload or {}
-        device_id = info.get("device_id") or self.device_id
-        child_id = info.get("child_id") or self.child_id
-        self.device_id = device_id
-        self.child_id = child_id
-        self.enrolled = True
-        self.policy_fetched_at = datetime.now(timezone.utc)
-        if hasattr(self.cache_db, "set_enrollment"):
-            self.cache_db.set_enrollment(
-                enrolled=True,
-                device_id=device_id,
-                child_id=child_id,
-                meta=info,
-            )
-    
-    def get_tray_snapshot(self) -> dict:
-            enrolled = bool(getattr(self, "enrolled", False))
-            if hasattr(self.cache_db, "is_enrolled"):
-                enrolled = bool(self.cache_db.is_enrolled())
+    def set_time_zone(self, name: str | None) -> None:
+        if name:
+            with self._lock:
+                self.store.kv_set("time_zone", name)
+                self.tracker.tz = get_tz(name)
 
-            return {
-                "enrolled": enrolled,
-                "applies_to_this_user": bool(getattr(self, "applies_to_this_user", True)),
-                "remaining_sec": getattr(self, "remaining_sec", None),
-                "should_lock": bool(getattr(self, "should_lock", False)),
-                "lock_reason": getattr(self, "lock_reason", None),
-                "grace_remaining_sec": getattr(self, "grace_remaining_sec", None),
-            }
+    # ------------------------------------------------------- tín hiệu vào
+    def on_tray_heartbeat(self, windows_user: str | None, idle_sec: float | None = None,
+                          mono: float | None = None) -> None:
+        with self._lock:
+            self.last_tray_seen = time.monotonic() if mono is None else mono
+            self.tray_windows_user = windows_user
+            self.tray_idle_sec = idle_sec
 
+    def set_session_state(self, user: str | None = None, locked: bool | None = None) -> None:
+        with self._lock:
+            if user is not None:
+                self.session_user = user or None
+            if locked is not None:
+                self.session_locked = locked
 
-    def get_transparency_payload(self) -> dict:
-        # TODO: Thay bằng dữ liệu truy vấn từ db_cache.py / time_tracker.py cho ngày hiện tại
-        if hasattr(self.cache_db, "get_today_transparency"):
-            data = self.cache_db.get_today_transparency()
-        else:
-            data = {}
+    def tray_alive(self, mono: float) -> bool:
+        return self.last_tray_seen is not None and (mono - self.last_tray_seen) <= self.tray_timeout_sec
 
-        return {
-            "used_sec": int(data.get("used_sec", 0)),
-            "top_apps": data.get("top_apps", []),
-            "top_domains": data.get("top_domains", []),
-            "blocked_count": int(data.get("blocked_count", 0)),
-            "rule_changes": data.get("rule_changes", []),
-        }
+    def applies_to_this_user(self) -> bool:
+        if not self.child_windows_user:
+            return True
+        # Không tin tên do Tray tự khai; dùng tên phiên Windows do Service tự đọc (WTS).
+        user = self.session_user or ""
+        return user.split("\\")[-1].lower() == self.child_windows_user.split("\\")[-1].lower()
 
-    def run_once(self, is_screen_locked: bool = False, now_mono: float | None = None) -> dict:
-        now_mono = time.monotonic() if now_mono is None else now_mono
-        now_utc = datetime.now(timezone.utc)
-        ts_iso = now_utc.isoformat()
+    # --------------------------------------------------------------- sự kiện
+    def now(self) -> datetime:
+        return self.clock.now()
 
-        # 1. Quy tắc minh bạch: không hiển thị được Tray UI thì agent tự dừng
-        if not self.is_tray_visible_and_alive(now_mono):
-            self._stop_requested = True
-            self._record_event("locked", "tray_ui_unavailable", ts_iso, duration_sec=0)
-            return {
-                "status": "stopped_tray_missing",
-                "should_stop": True,
-                "lock_reason": "tray_ui_unavailable",
-            }
+    def record_event(self, etype: str, subject: str, duration_sec: int = 0) -> None:
+        if etype not in EVENT_TYPES or not self.enrolled or not self.policy.policy_id or not subject:
+            return
+        now = self.now()
+        ev = {"ts": iso_z(now), "device_id": self.device_id, "child_id": self.child_id, "type": etype,
+              "subject": subject[:253],
+              # Hợp đồng server: duration_sec chỉ khác 0 với app_stop.
+              "duration_sec": max(0, min(86400, int(duration_sec))) if etype == "app_stop" else 0,
+              "policy_id": self.policy.policy_id}
+        self.store.enqueue_event(ev, local_date=self.tracker.local_date(now))
 
-        # 2. Kiểm tra chính sách hết hạn khi mất mạng lâu
-        expired = is_policy_expired(self.policy_fetched_at, now_utc, self.max_offline_days)
-        force_lock_by_expiry = expired and self.expired_policy_fail_closed
+    def notify(self, notice: dict) -> None:
+        if self.ipc_bridge is not None:
+            self.ipc_bridge.push_notice(notice)
 
-        # 3. Cập nhật bộ đếm thời gian
-        t_res = self.tracker.tick(
-            is_screen_locked=is_screen_locked,
-            now_mono=now_mono,
-            now_wall=now_utc,
-        )
-        rem_sec = t_res.get("remaining_sec")
-        for ev in t_res.get("events", []):
-            if ev.get("type") == "quota_warning":
-                self._record_event(
-                    "quota_warning",
-                    "daily_quota",
-                    ts_iso,
-                    duration_sec=int(rem_sec or 0),
-                )
-                if rem_sec is not None and int(rem_sec) != self._last_warning_rem:
-                    self._last_warning_rem = int(rem_sec)
-                    self._emit_tray_notice({
-                        "type": "quota_warning",
-                        "remaining_sec": int(rem_sec),
-                    })
+    def _throttled(self, key: tuple, every_sec: float, mono: float | None = None) -> bool:
+        mono = time.monotonic() if mono is None else mono
+        last = self._throttle.get(key)
+        if last is not None and mono - last < every_sec:
+            return True
+        self._throttle[key] = mono
+        if len(self._throttle) > 5000:
+            self._throttle.clear()
+        return False
 
-        # 4. Quét & áp dụng luật chặn ứng dụng
-        blocked_apps = self.blocker.scan_and_enforce()
-        for item in blocked_apps:
-            app_name = item["name"] or "unknown.exe"
-            self._record_event("blocked_app", app_name, ts_iso, duration_sec=0)
-            self._emit_tray_notice({
-                "type": "blocked_app",
-                "subject": app_name,
-                "reason": item.get("reason") or "Ứng dụng đang bị chặn theo chính sách",
-                "set_by": item.get("set_by") or "parent",
-            })
+    # -------------------------------------------------------- DNS proxy
+    def evaluate_domain(self, qname: str):
+        with self._lock:
+            active = self.enrolled and not self.paused and self.applies_to_this_user()
+            decision = self.domain_filter.evaluate(qname)
+        if not active and decision.action == "block" and decision.rule not in ("DOH", "INTERNAL"):
+            # Tạm dừng (Tray tắt, tài khoản phụ huynh): không chặn web theo luật của trẻ.
+            decision.action = "allow"
+            return decision
+        if active and decision.rule != "INTERNAL":
+            if decision.action == "block" and decision.notify:
+                if not self._throttled(("bd", decision.subject), 30):
+                    self.record_event("blocked_domain", decision.subject)
+                    self.notify({"type": "blocked_domain", "subject": decision.subject,
+                                 "reason": decision.reason, "set_by": decision.set_by, "remaining_sec": None})
+            elif decision.action in ("allow", "safesearch") and decision.notify:
+                if not self._throttled(("dq", decision.subject), 60):
+                    self.record_event("domain_query", decision.subject)
+        return decision
 
-        should_lock = bool(t_res.get("should_lock") or force_lock_by_expiry)
-        if force_lock_by_expiry:
-            lock_reason = "policy_expired_fail_closed"
-        else:
-            lock_reason = t_res.get("lock_reason") or ("daily_quota_exhausted" if should_lock else None)
+    # ------------------------------------------------------- lệnh khẩn
+    def execute_command(self, ctype: str, grant_minutes: int | None = None) -> tuple[str, str | None]:
+        """Trả (outcome, failure_code). Hết hạn/chống trùng do sync_worker kiểm tra trước."""
+        with self._lock:
+            now = self.now()
+            if ctype == "LOCK":
+                self.command_locked = True
+                self.store.kv_set("command_locked", True)
+                return "EXECUTED", None
+            if ctype == "UNLOCK":
+                self.command_locked = False
+                self.store.kv_set("command_locked", False)
+                return "EXECUTED", None
+            if ctype == "GRANT_EXTRA_TIME":
+                minutes = int(grant_minutes or 15)
+                self.tracker.add_extra(now, minutes * 60)
+                self.record_event("override_granted", "ogktray.exe")
+                remaining = self.tracker.remaining_quota(now)
+                self.notify({"type": "time_added", "remaining_sec": remaining, "set_by": "parent",
+                             "minutes": minutes})
+                return "EXECUTED", None
+            return "FAILED", "NOT_APPLICABLE"
 
-        if should_lock:
-            self._record_event("locked", lock_reason or "policy_lock", ts_iso, duration_sec=0)
-            if not self._notified_locked:
-                self._notified_locked = True
-                self._emit_tray_notice({
-                    "type": "locked",
-                    "reason": lock_reason or "daily_quota_exhausted",
-                })
-        else:
-            self._notified_locked = False
+    # --------------------------------------------------------------- nhịp
+    def run_once(self, mono: float | None = None) -> dict:
+        mono = time.monotonic() if mono is None else mono
+        with self._lock:
+            now = self.now()
+            if not self.enrolled:
+                self.paused = True
+                self.snapshot = {**self.snapshot, "enrolled": False, "remaining_sec": None,
+                                 "should_lock": False, "lock_reason": None, "grace_remaining_sec": None,
+                                 "state": "IDLE"}
+                return self.snapshot
 
-        if hasattr(self.cache_db, "is_enrolled"):
-            self.enrolled = bool(self.cache_db.is_enrolled())
-        self.remaining_sec = rem_sec
-        self.should_lock = should_lock
-        self.lock_reason = lock_reason
-        self.grace_remaining_sec = t_res.get("grace_remaining_sec")
+            tray_ok = self.tray_alive(mono)
+            applies = self.applies_to_this_user()
+            self._track_tray_session(tray_ok, mono)
+            was_paused = self.paused
+            self.paused = not tray_ok or not applies
+            if self.paused and not was_paused:
+                for s in self.watcher.stop_all(mono):
+                    self.record_event("app_stop", s["name"], s["duration_sec"])
 
-        
-        return {
-            "status": "ok",
-            "should_stop": False,
-            "remaining_sec": t_res["remaining_sec"],
-            "blocked_count": len(blocked_apps),
-            "should_lock": should_lock,
-            "lock_reason": lock_reason,
-            "policy_expired": expired,
-        }
+            idle = self.tray_idle_sec if (tray_ok and self.tray_idle_sec is not None) else 0
+            active = (not self.paused) and (not self.session_locked) and idle <= IDLE_THRESHOLD_SEC
+            t = self.tracker.tick(now, mono, active=active, command_locked=self.command_locked)
 
-    def run_loop(self, max_cycles: int = 3, sleep_sec: float = 0.2) -> list[dict]:
-        history: list[dict] = []
-        for _ in range(max_cycles):
-            if self._stop_requested:
-                break
-            res = self.run_once()
-            history.append(res)
-            if res.get("should_stop"):
-                break
-            time.sleep(sleep_sec)
-        return history
+            if self.paused:
+                self.snapshot = {"enrolled": True, "applies_to_this_user": applies,
+                                 "remaining_sec": t["remaining_sec"] if applies else None,
+                                 "should_lock": False, "lock_reason": None, "grace_remaining_sec": None,
+                                 "state": "IDLE", "used_sec": t["used_sec"], "local_date": t["local_date"]}
+                return self.snapshot
 
+            for ev in t["events"]:
+                if ev["type"] == "quota_warning":
+                    self.record_event("quota_warning", "ogktray.exe")
+                    self.notify({"type": "quota_warning", "remaining_sec": ev["remaining_sec"]})
 
-if __name__ == "__main__":
-    runner = AgentRunner(
-        tracker=ScreenTimeTracker(weekday_quota_sec=180, weekend_quota_sec=180),
-        blocker=AppBlocker(dry_run=True),
-        cache_db=LocalCacheDB("ogk_runner_test.db"),
-        max_offline_days=3,
-        expired_policy_fail_closed=False,
-    )
-    runner.mark_tray_alive()
-    results = runner.run_loop(max_cycles=2, sleep_sec=0.1)
-    for idx, r in enumerate(results, start=1):
-        print(f"Chu kỳ {idx}:", r)
-    print("Tổng sự kiện đang nằm trong hàng đợi DB:", len(runner.cache_db.get_pending_events()))
+            prev_lock = self.snapshot.get("should_lock")
+            if t["should_lock"] and not prev_lock:
+                self.record_event("locked", "ogktray.exe")
+                self.notify({"type": "locked", "reason": t["lock_reason"]})
+
+            self.snapshot = {"enrolled": True, "applies_to_this_user": True, "remaining_sec": t["remaining_sec"],
+                             "should_lock": t["should_lock"], "lock_reason": t["lock_reason"],
+                             "grace_remaining_sec": t["grace_remaining_sec"], "state": t["state"],
+                             "used_sec": t["used_sec"], "local_date": t["local_date"]}
+
+        # Quét tiến trình ngoài khóa (psutil có thể chậm)
+        if mono - self._last_scan >= 2.0:
+            self._last_scan = mono
+            res = self.watcher.scan(mono, self.session_user or self.child_windows_user or None,
+                                    enforce=not self.snapshot["should_lock"])
+            for name in res["started"]:
+                self.record_event("app_start", name)
+            for s in res["stopped"]:
+                self.record_event("app_stop", s["name"], s["duration_sec"])
+            for b in res["blocked"]:
+                if not self._throttled(("ba", b["name"]), 10, mono):
+                    self.record_event("blocked_app", b["name"])
+                    self.notify({"type": "blocked_app", "subject": b["name"], "reason": b["reason"],
+                                 "set_by": b["set_by"], "remaining_sec": None})
+        return self.snapshot
+
+    def _track_tray_session(self, tray_ok: bool, mono: float) -> None:
+        """Tray bị tắt: ghi app_stop cho ogktray.exe để phụ huynh thấy (mục 8.1)."""
+        if tray_ok and self._tray_session_started is None:
+            self._tray_session_started = mono
+            self.record_event("app_start", "ogktray.exe")
+        elif not tray_ok and self._tray_session_started is not None:
+            self.record_event("app_stop", "ogktray.exe", int(mono - self._tray_session_started))
+            self._tray_session_started = None
+
+    def heartbeat_state(self) -> str:
+        return self.snapshot.get("state") or "IDLE"
+
+    def usage_today(self) -> dict:
+        with self._lock:
+            self.tracker.flush()
+            d = self.tracker.local_date(self.now())
+            return {"local_date": d, "used_sec": min(86400, int(self.store.get_usage(d)["used_sec"]))}
+
+    def wipe(self) -> None:
+        with self._lock:
+            self.command_locked = False
+            self.set_identity(None, None)
+            self.apply_policy(EffectivePolicy.server_default())
+            self.tracker = ScreenTimeTracker(self.store, self.policy.quota, self.tracker.tz)

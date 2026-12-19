@@ -1,0 +1,9 @@
+httpx>=0.27
+cryptography>=42
+dnslib>=0.9.24
+publicsuffixlist>=1.0
+tzdata>=2024.1
+psutil>=5.9
+pywin32>=306; sys_platform == "win32"
+fastapi>=0.110
+uvicorn>=0.29

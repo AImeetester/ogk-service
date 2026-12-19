@@ -1,53 +1,76 @@
+"""Lưu bí mật của agent (token thiết bị, dấu vân máy) bằng Windows DPAPI.
+
+DPAPI phạm vi máy (CRYPTPROTECT_LOCAL_MACHINE) cộng ACL thư mục chỉ SYSTEM/Administrators,
+nên tài khoản thường của trẻ không đọc được. Không có khóa nào viết cứng trong mã nguồn (F5).
+"""
+from __future__ import annotations
+
 import json
 import os
+import tempfile
 from pathlib import Path
-import win32crypt
 
+from config import DEFAULT_SECRET_FILE, IS_WINDOWS, PROGRAM_DATA_DIR, ensure_data_dir
 
-PROGRAM_DATA_DIR = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "OGK" / "Agent"
-DEFAULT_DB_PATH = PROGRAM_DATA_DIR / "ogk_agent.db"
-DEFAULT_SECRET_FILE = PROGRAM_DATA_DIR / "agent_secret.bin"
-
-
-def ensure_data_dir(target_dir: Path = PROGRAM_DATA_DIR) -> Path:
-    """Tạo thư mục lưu trữ trong ProgramData nếu chưa tồn tại."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    return target_dir
+CRYPTPROTECT_LOCAL_MACHINE = 0x4
 
 
 def protect_bytes(raw_data: bytes, description: str = "OGKAgentSecret") -> bytes:
-    """Mã hóa dữ liệu bằng Windows DPAPI (gắn với máy/tài khoản hiện tại)."""
-    return win32crypt.CryptProtectData(raw_data, description, None, None, None, 0)
+    if not IS_WINDOWS:
+        # Chỉ dùng cho unit test trên Linux. Bản chạy thật luôn là Windows.
+        return b"PLAIN:" + raw_data
+    import win32crypt
+
+    return win32crypt.CryptProtectData(raw_data, description, None, None, None, CRYPTPROTECT_LOCAL_MACHINE)
 
 
 def unprotect_bytes(cipher_data: bytes) -> bytes:
-    """Giải mã dữ liệu đã bảo vệ bằng Windows DPAPI."""
+    if not IS_WINDOWS:
+        if not cipher_data.startswith(b"PLAIN:"):
+            raise ValueError("Dữ liệu không đúng dạng")
+        return cipher_data[len(b"PLAIN:"):]
+    import win32crypt
+
     _, decrypted = win32crypt.CryptUnprotectData(cipher_data, None, None, None, 0)
     return decrypted
 
 
 def save_protected_config(config_data: dict, file_path: Path = DEFAULT_SECRET_FILE) -> None:
-    """Lưu cấu hình nhạy cảm (khóa AES, token, device_id...) đã mã hóa DPAPI xuống đĩa."""
+    """Ghi nguyên tử: ghi file tạm rồi đổi tên, để mất điện giữa chừng không làm hỏng token."""
     ensure_data_dir(file_path.parent)
     raw = json.dumps(config_data, ensure_ascii=False).encode("utf-8")
     encrypted = protect_bytes(raw)
-    file_path.write_bytes(encrypted)
+    fd, tmp = tempfile.mkstemp(dir=str(file_path.parent), prefix=".secret-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(encrypted)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, file_path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def load_protected_config(file_path: Path = DEFAULT_SECRET_FILE) -> dict:
-    """Đọc và giải mã cấu hình nhạy cảm từ đĩa."""
     if not file_path.exists():
         return {}
-    encrypted = file_path.read_bytes()
-    raw = unprotect_bytes(encrypted)
-    return json.loads(raw.decode("utf-8"))
+    try:
+        return json.loads(unprotect_bytes(file_path.read_bytes()).decode("utf-8"))
+    except (ValueError, OSError):
+        return {}
 
 
-if __name__ == "__main__":
-    # Chạy thử độc lập (lưu ý: khi ghi vào C:\ProgramData cần quyền Administrator)
-    test_file = Path("test_dpapi_secret.bin")
-    sample = {"device_id": "dev-local-01", "aes_seed": "demo-secret-key-2026"}
-    save_protected_config(sample, test_file)
-    restored = load_protected_config(test_file)
-    print("Dữ liệu giải mã:", restored)
-    test_file.unlink(missing_ok=True)
+def lock_down_data_dir(target_dir: Path = PROGRAM_DATA_DIR) -> None:
+    """Đặt ACL: chỉ SYSTEM và Administrators được ghi (đề F5, Đặc quyền cục bộ)."""
+    if not IS_WINDOWS:
+        return
+    import subprocess
+
+    ensure_data_dir(target_dir)
+    subprocess.run(
+        ["icacls", str(target_dir), "/inheritance:r",
+         "/grant:r", "*S-1-5-18:(OI)(CI)F",      # SYSTEM
+         "/grant:r", "*S-1-5-32-544:(OI)(CI)F"],  # Administrators
+        check=False, capture_output=True,
+    )
