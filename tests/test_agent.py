@@ -461,3 +461,11 @@ def test_event_subject_matches_server_rules():
         assert is_reportable_subject(ok)
     for bad in ("wpad.home", "router.lan", "_dns.example.com", "1.0.0.127.in-addr.arpa", "localhost", "10.0.0.1"):
         assert not is_reportable_subject(bad)
+
+
+def test_config_reads_file_with_bom(tmp_path):
+    """install.ps1 chạy bằng PowerShell 5.1 có thể ghi agent_config.json kèm BOM: vẫn phải đọc được."""
+    from config import load_config
+    p = tmp_path / "agent_config.json"
+    p.write_bytes(b"\xef\xbb\xbf" + b'{"child_windows_user": "BeAn"}')
+    assert load_config(p).child_windows_user == "BeAn"

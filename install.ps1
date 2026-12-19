@@ -21,7 +21,7 @@ Copy-Item -Force .\OGKAgentService.exe, .\OGKTray.exe $InstallDir
 # 3. Cấu hình (không chứa bí mật) + ACL chỉ SYSTEM/Administrators ghi
 $dataDir = "$env:ProgramData\OGK\Agent"
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-@{ api_base = $ApiBase; child_windows_user = $ChildUser } | ConvertTo-Json | Set-Content -Encoding UTF8 "$dataDir\agent_config.json"
+@{ api_base = $ApiBase; child_windows_user = $ChildUser } | ConvertTo-Json | ForEach-Object { [System.IO.File]::WriteAllText("$dataDir\agent_config.json", $_) }  # không BOM
 icacls $dataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
 # 4. Cài Windows Service, tự khởi động, tự chạy lại khi lỗi (Service Recovery của SCM)

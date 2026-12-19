@@ -94,7 +94,7 @@ def load_config(path: Path = CONFIG_FILE) -> AgentConfig:
     cfg = AgentConfig()
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))  # utf-8-sig: chấp nhận BOM do PowerShell 5.1 ghi
             known = {f.name for f in fields(AgentConfig)}
             for k, v in data.items():
                 if k in known:
