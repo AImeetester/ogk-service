@@ -1,8 +1,11 @@
 import secrets
+import socket
 import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -60,15 +63,19 @@ class TrayIPCBridge:
 
     def write_token_file(self) -> str:
         TRAY_IPC_DIR.mkdir(parents=True, exist_ok=True)
-        self._token = secrets.token_urlsafe(32)
-        IPC_TOKEN_FILE.write_text(self._token, encoding="utf-8")
-        return self._token
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._token = token
+        IPC_TOKEN_FILE.write_text(token, encoding="utf-8")
+        return token
 
     def verify_token(self, x_ogk_token: str | None) -> None:
+        with self._lock:
+            expected = self._token
         if (
-            not self._token
+            not expected
             or not x_ogk_token
-            or not secrets.compare_digest(x_ogk_token.strip(), self._token)
+            or not secrets.compare_digest(x_ogk_token.strip(), expected)
         ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -79,30 +86,23 @@ class TrayIPCBridge:
         with self._lock:
             self._notices.append(notice)
 
+    def _pop_notices_locked(self) -> list[dict[str, Any]]:
+        items = list(self._notices)
+        self._notices.clear()
+        return items
+
     def pop_notices(self) -> list[dict[str, Any]]:
         with self._lock:
-            items = list(self._notices)
-            self._notices.clear()
-            return items
+            return self._pop_notices_locked()
 
-    def update_state_from_runner(self) -> dict[str, Any]:
-        with self._lock:
-            if self.runner is not None and hasattr(self.runner, "get_tray_snapshot"):
-                snap = self.runner.get_tray_snapshot() or {}
-                for k in (
-                    "enrolled",
-                    "applies_to_this_user",
-                    "remaining_sec",
-                    "should_lock",
-                    "lock_reason",
-                    "grace_remaining_sec",
-                ):
-                    if k in snap:
-                        self.state[k] = snap[k]
-            return {
-                **self.state,
-                "notices": self.pop_notices(),
-            }
+    def update_state_from_runner(self, windows_user: str | None = None) -> dict[str, Any]:
+        runner = self.runner
+        if runner is not None and hasattr(runner, "mark_tray_alive"):
+            try:
+                runner.mark_tray_alive(windows_user=windows_user)
+            except TypeError:
+                runner.mark_tray_alive()
+
 
     def create_request(self, payload: TrayRequestIn) -> tuple[int, dict[str, Any]]:
         with self._lock:
@@ -120,7 +120,7 @@ class TrayIPCBridge:
                 }
 
             req_id = f"req_{secrets.token_hex(6)}"
-            self._pending_requests[req_id] = {
+            record = {
                 "request_id": req_id,
                 "type": payload.type,
                 "subject": payload.subject,
@@ -128,31 +128,106 @@ class TrayIPCBridge:
                 "note": payload.note,
                 "status": "pending",
             }
+            self._pending_requests[req_id] = record
+
+        client = self.api_client
+        if client is not None and hasattr(client, "submit_request"):
+            try:
+                ok, server_resp = client.submit_request(record)
+                with self._lock:
+                    if ok:
+                        self._pending_requests[req_id]["status"] = "submitted"
+                        if isinstance(server_resp, dict) and server_resp.get("request_id"):
+                            self._pending_requests[req_id]["server_request_id"] = server_resp["request_id"]
+            except Exception:
+                # Giữ ở trạng thái pending để vòng lặp sync của AgentRunner retry.
+                pass
 
         return status.HTTP_202_ACCEPTED, {"request_id": req_id, "status": "pending"}
 
     def get_transparency(self) -> dict[str, Any]:
+        runner = self.runner
+        if runner is not None and hasattr(runner, "get_transparency_payload"):
+            data = runner.get_transparency_payload() or {}
+            with self._lock:
+                self.transparency_data = dict(data)
+            return data
+
         with self._lock:
-            if self.runner is not None and hasattr(self.runner, "get_transparency_payload"):
-                return self.runner.get_transparency_payload()
             return dict(self.transparency_data)
 
-    def enroll_device(self, code: str, windows_user: str | None) -> tuple[int, dict[str, Any]]:
+    def enroll_device(
+        self,
+        code: str,
+        windows_user: str | None = None,
+        enroll_path: str = "/device/enrollments",
+        ) -> tuple[int, dict]:
+        """Ghép đôi thiết bị theo contract v1.8.0 (kỳ vọng 201)."""
         clean_code = code.replace("-", "").replace(" ", "").strip().upper()
-        if len(clean_code) != 8 or not clean_code.isalnum():
-            return status.HTTP_422_UNPROCESSABLE_ENTITY, {
-                "error": {
-                    "code": "INVALID_PAIRING_CODE",
-                    "message": "Pairing code must be 8 alphanumeric chars",
-                }
-            }
+        payload = {"code": clean_code, "windows_user": windows_user}
+        try:
+            with httpx.Client(verify=self.verify_ssl, timeout=10.0) as client:
+                resp = client.post(
+                    f"{self.base_url.rstrip('/')}{enroll_path}",
+                    json=payload,
+                    headers=self._headers(),
+                )
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {"detail": resp.text}
 
-        if self.api_client is not None and hasattr(self.api_client, "enroll_device"):
-            return self.api_client.enroll_device(code=clean_code, windows_user=windows_user)
+            if isinstance(body, dict) and resp.status_code == 429:
+                retry_after = resp.headers.get("Retry-After")
+                if retry_after is not None:
+                    body.setdefault("retry_after", retry_after)
 
-        with self._lock:
-            self.state["enrolled"] = True
-        return status.HTTP_200_OK, {"enrolled": True}
+            if resp.status_code in (200, 201) and isinstance(body, dict):
+                token = body.get("access_token") or body.get("device_token")
+                if token:
+                    self.access_token = token
+                refresh_token = body.get("refresh_token")
+                if refresh_token:
+                    self.refresh_token = refresh_token
+            return resp.status_code, body if isinstance(body, dict) else {"data": body}
+        except httpx.RequestError:
+            return 503, {"error": {"code": "SERVER_UNREACHABLE", "message": "Cannot reach server"}}
+
+    def refresh_tokens(
+        self,
+        idempotency_key: str,
+        fingerprint: str | None = None,
+        refresh_path: str = "/device/tokens/refresh",
+    ) -> tuple[int, dict]:
+        """Xoay vòng access/refresh token kèm Idempotency-Key (cửa sổ 60s)."""
+        headers = self._headers()
+        headers["Idempotency-Key"] = idempotency_key
+        payload = {
+            "refresh_token": getattr(self, "refresh_token", None),
+            "fingerprint": fingerprint,
+        }
+        try:
+            with httpx.Client(verify=self.verify_ssl, timeout=10.0) as client:
+                resp = client.post(
+                    f"{self.base_url.rstrip('/')}{refresh_path}",
+                    json=payload,
+                    headers=headers,
+                )
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {"detail": resp.text}
+
+            if resp.status_code == 200 and isinstance(body, dict):
+                if body.get("access_token"):
+                    self.access_token = body["access_token"]
+                if body.get("refresh_token"):
+                    self.refresh_token = body["refresh_token"]
+            return resp.status_code, body if isinstance(body, dict) else {"data": body}
+        except httpx.RequestError:
+            return 503, {"error": {"code": "SERVER_UNREACHABLE", "message": "Cannot reach server"}}
+
+
 
 
 def create_app(bridge: TrayIPCBridge) -> FastAPI:
@@ -160,11 +235,11 @@ def create_app(bridge: TrayIPCBridge) -> FastAPI:
 
     @app.post("/v1/tray/heartbeat")
     def tray_heartbeat(
-        _body: HeartbeatIn,
+        body: HeartbeatIn,
         x_ogk_token: str | None = Header(default=None, alias="X-OGK-Token"),
     ):
         bridge.verify_token(x_ogk_token)
-        return bridge.update_state_from_runner()
+        return bridge.update_state_from_runner(windows_user=body.windows_user)
 
     @app.post("/v1/tray/requests")
     def tray_requests(
@@ -195,8 +270,19 @@ def create_app(bridge: TrayIPCBridge) -> FastAPI:
     return app
 
 
+def _wait_for_port(host: str, port: int, timeout_sec: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.2)
+            if sock.connect_ex((host, port)) == 0:
+                return True
+        time.sleep(0.05)
+    return False
+
+
 class TrayIPCServerThread:
-    """Chạy uvicorn trên luồng nền riêng, không chặn vòng lặp chính của Service."""
+    """Chạy uvicorn trên luồng nền riêng, mở cổng trước rồi mới ghi ipc_token.txt."""
 
     def __init__(self, bridge: TrayIPCBridge) -> None:
         self.bridge = bridge
@@ -204,7 +290,6 @@ class TrayIPCServerThread:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        self.bridge.write_token_file()
         config = uvicorn.Config(
             app=create_app(self.bridge),
             host=IPC_HOST,
@@ -216,6 +301,9 @@ class TrayIPCServerThread:
             target=self._server.run, name="ogk-tray-ipc", daemon=True
         )
         self._thread.start()
+
+        if _wait_for_port(IPC_HOST, IPC_PORT, timeout_sec=5.0):
+            self.bridge.write_token_file()
 
     def stop(self) -> None:
         if self._server is not None:

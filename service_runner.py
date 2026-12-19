@@ -50,6 +50,13 @@ class AgentRunner:
         self._notified_locked = False
         self._last_warning_rem: int | None = None
 
+        self.enrolled: bool = False
+        self.applies_to_this_user: bool = True
+        self.remaining_sec: int | None = None
+        self.should_lock: bool = False
+        self.lock_reason: str | None = None
+        self.grace_remaining_sec: int | None = None
+
     def _emit_tray_notice(self, notice: dict) -> None:
         bridge = getattr(self, "ipc_bridge", None)
         if bridge is not None:
@@ -76,7 +83,23 @@ class AgentRunner:
         )
         self.cache_db.enqueue_event(ev, idempotency_key=key)
 
-        def get_tray_snapshot(self) -> dict:
+    def on_enrolled(self, payload: dict | None = None) -> None:
+        info = payload or {}
+        device_id = info.get("device_id") or self.device_id
+        child_id = info.get("child_id") or self.child_id
+        self.device_id = device_id
+        self.child_id = child_id
+        self.enrolled = True
+        self.policy_fetched_at = datetime.now(timezone.utc)
+        if hasattr(self.cache_db, "set_enrollment"):
+            self.cache_db.set_enrollment(
+                enrolled=True,
+                device_id=device_id,
+                child_id=child_id,
+                meta=info,
+            )
+    
+    def get_tray_snapshot(self) -> dict:
             enrolled = bool(getattr(self, "enrolled", False))
             if hasattr(self.cache_db, "is_enrolled"):
                 enrolled = bool(self.cache_db.is_enrolled())
@@ -134,8 +157,13 @@ class AgentRunner:
         rem_sec = t_res.get("remaining_sec")
         for ev in t_res.get("events", []):
             if ev.get("type") == "quota_warning":
-                self._record_event("quota_warning", "daily_quota", ts_iso, duration_sec=t_res["remaining_sec"])
-                if rem_sec is not None and rem_sec != self._last_warning_rem:
+                self._record_event(
+                    "quota_warning",
+                    "daily_quota",
+                    ts_iso,
+                    duration_sec=int(rem_sec or 0),
+                )
+                if rem_sec is not None and int(rem_sec) != self._last_warning_rem:
                     self._last_warning_rem = int(rem_sec)
                     self._emit_tray_notice({
                         "type": "quota_warning",
@@ -154,8 +182,11 @@ class AgentRunner:
                 "set_by": item.get("set_by") or "parent",
             })
 
-        should_lock = bool(t_res["should_lock"] or force_lock_by_expiry)
-        lock_reason = "policy_expired_fail_closed" if force_lock_by_expiry else t_res["lock_reason"]
+        should_lock = bool(t_res.get("should_lock") or force_lock_by_expiry)
+        if force_lock_by_expiry:
+            lock_reason = "policy_expired_fail_closed"
+        else:
+            lock_reason = t_res.get("lock_reason") or ("daily_quota_exhausted" if should_lock else None)
 
         if should_lock:
             self._record_event("locked", lock_reason or "policy_lock", ts_iso, duration_sec=0)
@@ -168,7 +199,9 @@ class AgentRunner:
         else:
             self._notified_locked = False
 
-        self.remaining_sec = t_res.get("remaining_sec")
+        if hasattr(self.cache_db, "is_enrolled"):
+            self.enrolled = bool(self.cache_db.is_enrolled())
+        self.remaining_sec = rem_sec
         self.should_lock = should_lock
         self.lock_reason = lock_reason
         self.grace_remaining_sec = t_res.get("grace_remaining_sec")

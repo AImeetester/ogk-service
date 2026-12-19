@@ -40,21 +40,24 @@ class LocalCacheDB:
 
     def enqueue_event(self, event: dict, idempotency_key: str) -> None:
         with self._connect() as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO events_queue (
                     idempotency_key, ts, device_id, child_id,
                     type, subject, duration_sec, policy_id, synced
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-            """, (
-                idempotency_key,
-                event["ts"],
-                event["device_id"],
-                event["child_id"],
-                event["type"],
-                event["subject"],
-                event.get("duration_sec", 0),
-                event.get("policy_id"),
-            ))
+                """, 
+                (
+                    idempotency_key,
+                    event["ts"],
+                    event["device_id"],
+                    event["child_id"],
+                    event["type"],
+                    event["subject"],
+                    event.get("duration_sec", 0),
+                    event.get("policy_id"),
+                ),
+            )
 
     def get_pending_events(self, limit: int = 50) -> list[dict]:
         with self._connect() as conn:
