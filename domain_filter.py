@@ -8,11 +8,14 @@ nếu không agent sẽ mất đường nhận lệnh UNLOCK.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 try:
     from publicsuffixlist import PublicSuffixList
-    _PSL = PublicSuffixList()
+    # Chỉ dùng phần ICANN của danh sách hậu tố, giống server (tldextract mặc định). Nếu dùng cả phần
+    # "private" thì x.trafficmanager.net bị coi là tên miền gốc và server từ chối (INVALID_SUBJECT).
+    _PSL = PublicSuffixList(only_icann=True)
 except Exception:  # pragma: no cover
     _PSL = None
 
@@ -52,6 +55,20 @@ def registrable_domain(domain: str) -> str:
     if len(parts) >= 3 and parts[-1] == "vn" and parts[-2] in {"com", "edu", "gov", "net", "org", "ac", "int", "info", "name", "pro", "health", "biz"}:
         return ".".join(parts[-3:])
     return ".".join(parts[-2:]) if len(parts) >= 2 else d
+
+
+_LABEL = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
+
+
+def is_reportable_subject(subject: str) -> bool:
+    """Server chỉ nhận subject là tên miền gốc thật: chữ thường, có hậu tố ICANN đã biết, không phải IP.
+    Tên nội bộ (wpad.home, router.lan), tên có dấu gạch dưới, tra ngược .arpa... thì không ghi sự kiện."""
+    labels = subject.split(".")
+    if len(subject) > 253 or len(labels) < 2 or labels[-1].isdigit():
+        return False
+    if not all(_LABEL.fullmatch(x) for x in labels):
+        return False
+    return _PSL is not None and _PSL.privatesuffix(subject, accept_unknown=False) == subject
 
 
 def _match(qname: str, target: str, include_subdomains: bool = True) -> bool:

@@ -92,6 +92,10 @@ class LocalDNSProxy:
                 u = socket.socket(fam, socket.SOCK_DGRAM)
                 u.bind((host, port))
                 u.settimeout(1.0)
+                if hasattr(socket, "SIO_UDP_CONNRESET"):
+                    # Windows: tắt lỗi 10054. Nếu không, chỉ cần một máy khách đóng cổng trước khi nhận
+                    # câu trả lời là lần recvfrom sau báo lỗi và luồng UDP chết, cả máy mất DNS.
+                    u.ioctl(socket.SIO_UDP_CONNRESET, False)
                 self._socks.append(u)
                 self._spawn(self._serve_udp, u)
                 t = socket.socket(fam, socket.SOCK_STREAM)
@@ -117,8 +121,12 @@ class LocalDNSProxy:
                 data, addr = sock.recvfrom(4096)
             except socket.timeout:
                 continue
+            except ConnectionResetError:
+                continue  # lỗi của một máy khách, không phải của proxy: nghe tiếp
             except OSError:
-                return
+                if self._stop.is_set():
+                    return
+                continue
             threading.Thread(target=self._answer_udp, args=(sock, data, addr), daemon=True).start()
 
     def _answer_udp(self, sock, data, addr) -> None:

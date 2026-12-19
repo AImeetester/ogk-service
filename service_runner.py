@@ -19,7 +19,7 @@ from datetime import datetime
 
 from app_blocker import AppBlocker, ProcessWatcher
 from db_cache import LocalCacheDB
-from domain_filter import DomainPolicyFilter, LockState
+from domain_filter import DomainPolicyFilter, LockState, is_reportable_subject
 from policy import EffectivePolicy
 from time_tracker import IDLE_THRESHOLD_SEC, ScreenTimeTracker, TrustedClock, get_tz, iso_z
 
@@ -30,8 +30,8 @@ EMPTY_SUBJECT_OK = {"quota_warning", "locked", "unlock_request", "override_grant
 
 
 def _reportable_domain(subject: str) -> bool:
-    """Chỉ ghi sự kiện cho tên miền Internet thật (bỏ localhost, tra ngược .arpa, tên mạng nội bộ)."""
-    return "." in subject and not subject.endswith((".arpa", ".local", ".lan", ".internal", ".localdomain"))
+    """Chỉ ghi sự kiện cho tên miền Internet thật mà server chấp nhận (bỏ localhost, .arpa, tên nội bộ)."""
+    return is_reportable_subject(subject)
 
 
 class AgentRunner:

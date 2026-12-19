@@ -412,3 +412,52 @@ def test_app_rules_by_hash_survive_rename(tmp_path):
     b.set_policy(p)
     assert b.evaluate("game.exe", str(renamed)).action == "allow"
     assert b.evaluate("explorer.exe", None).action == "allow"
+
+
+def test_dns_udp_survives_connection_reset():
+    """Windows báo lỗi 10054 khi máy khách đã đóng cổng: proxy phải nghe tiếp, không được dừng."""
+    proxy = LocalDNSProxy(lambda q: None, ["1.1.1.1"])
+    answered = []
+    proxy._answer_udp = lambda sock, data, addr: answered.append(data)
+
+    class FakeSock:
+        calls = 0
+
+        def recvfrom(self, n):
+            FakeSock.calls += 1
+            if FakeSock.calls == 1:
+                raise ConnectionResetError(10054, "reset")
+            if FakeSock.calls == 2:
+                return b"q", ("127.0.0.1", 5000)
+            proxy._stop.set()
+            raise OSError("closed")
+
+    import threading as _th
+    real = _th.Thread
+
+    class Inline:
+        def __init__(self, target, args=(), daemon=None):
+            self.t, self.a = target, args
+
+        def start(self):
+            self.t(*self.a)
+
+    import dns_proxy
+    dns_proxy.threading.Thread = Inline
+    try:
+        proxy._serve_udp(FakeSock())
+    finally:
+        dns_proxy.threading.Thread = real
+    assert answered == [b"q"]
+
+
+def test_event_subject_matches_server_rules():
+    """Subject phải là tên miền gốc theo hậu tố ICANN như server, nếu không server trả INVALID_SUBJECT."""
+    from domain_filter import is_reportable_subject, registrable_domain
+    assert registrable_domain("x.trafficmanager.net") == "trafficmanager.net"
+    assert registrable_domain("abc.blob.core.windows.net") == "windows.net"
+    assert registrable_domain("www.google.com.vn") == "google.com.vn"
+    for ok in ("trafficmanager.net", "google.com.vn", "example.com"):
+        assert is_reportable_subject(ok)
+    for bad in ("wpad.home", "router.lan", "_dns.example.com", "1.0.0.127.in-addr.arpa", "localhost", "10.0.0.1"):
+        assert not is_reportable_subject(bad)
