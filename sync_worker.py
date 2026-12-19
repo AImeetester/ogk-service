@@ -66,6 +66,8 @@ class ServerSync:
         self._batch_max = EVENT_BATCH_MAX
         self._just_reconnected = True
         self.online = False
+        self.ws = None              # WsClient (ws_client.py) khi đã bật
+        self.lock = threading.RLock()   # luồng REST và luồng WebSocket dùng chung trạng thái
 
     # ------------------------------------------------------------ vòng đời
     def start(self) -> None:
@@ -83,10 +85,14 @@ class ServerSync:
         self._next_hb = 0.0
         self._wake.set()
 
+    def ws_connected(self) -> bool:
+        return bool(self.ws is not None and self.ws.connected)
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
-                self.step()
+                with self.lock:
+                    self.step()
             except Exception:
                 # Lỗi bất ngờ (ví dụ server đổi định dạng) không được làm chết luồng đồng bộ.
                 log.exception("Lỗi không mong đợi trong luồng đồng bộ")
@@ -102,7 +108,8 @@ class ServerSync:
         if mono < self._retry_at:
             return
         try:
-            if mono >= self._next_hb:
+            # Heartbeat REST chỉ là đường dự phòng khi WebSocket không kết nối (websocket-protocol §8)
+            if mono >= self._next_hb and not self.ws_connected():
                 self.heartbeat()
                 self._next_hb = mono + HEARTBEAT_SEC
             pending = self.store.count_pending_events()
@@ -139,7 +146,7 @@ class ServerSync:
             log.info("Mất kết nối server (%s), thử lại sau %.0f giây", exc, delay)
 
     # ------------------------------------------------------------ heartbeat
-    def heartbeat(self) -> dict:
+    def heartbeat_body(self) -> dict:
         usage = self.runner.usage_today()
         backfill = self.store.unreported_usage(before_date=usage["local_date"])
         body = {
@@ -150,6 +157,10 @@ class ServerSync:
         }
         if backfill:
             body["usage_backfill"] = backfill
+        return body
+
+    def heartbeat(self) -> dict:
+        body = self.heartbeat_body()
         try:
             res = self.api.heartbeat(body)
         except ApiError as exc:
@@ -157,17 +168,19 @@ class ServerSync:
                 raise
             body = self._fix_heartbeat(body, exc)
             res = self.api.heartbeat(body)
-
-        self.runner.clock.anchor(res["server_time"])
-        self.store.mark_usage_reported([body["usage"], *body.get("usage_backfill", [])])
-
-        if res.get("sync_required") or int(res.get("latest_effective_revision", 0)) > self.runner.policy.revision:
-            self.sync_policy()
-        for cmd in res.get("commands", []):
+        self.after_heartbeat(body, res)
+        for cmd in sorted(res.get("commands", []), key=lambda c: c.get("seq") or 0):
             self.handle_command(cmd)
         for di in res.get("deletion_instructions", []):
             self.handle_deletion(di)
         return res
+
+    def after_heartbeat(self, body: dict, res: dict) -> None:
+        """Dùng chung cho heartbeat REST và heartbeat.ack của WebSocket."""
+        self.runner.clock.anchor(res["server_time"])
+        self.store.mark_usage_reported([body["usage"], *body.get("usage_backfill", [])])
+        if res.get("sync_required") or int(res.get("latest_effective_revision", 0)) > self.runner.policy.revision:
+            self.sync_policy()
 
     @staticmethod
     def _fix_heartbeat(body: dict, exc: ApiError) -> dict:
@@ -253,32 +266,59 @@ class ServerSync:
                 return
 
     # ------------------------------------------------------------- lệnh khẩn
-    def handle_command(self, cmd: dict, server_now=None) -> None:
+    def handle_command(self, cmd: dict, server_now=None, ws=None) -> None:
+        """websocket-protocol §6.4: (1) đã làm thì gửi lại kết quả cũ; (2) hết hạn theo giờ server thì FAILED
+        EXPIRED_ON_DEVICE; (3) LOCK/UNLOCK có seq nhỏ hơn seq khóa/mở lớn nhất đã làm thì FAILED
+        SUPERSEDED_ON_DEVICE; (4) còn lại: ack, thực hiện, gửi result. `ws` = WsClient nếu lệnh tới qua WebSocket."""
         cid = cmd["command_id"]
         done = self.store.get_command(cid)
         if done:
-            # Đã làm rồi (lệnh tới lại do kết nối lại / heartbeat mất phản hồi): không làm lần hai,
-            # chỉ gửi lại kết quả cũ vì server vẫn liệt kê nghĩa là chưa nhận được.
-            try:
-                self.api.report_command(cid, done["outcome"], done["executed_at"], done["failure_code"])
-            except ApiError:
-                pass
+            self._send_result(cid, done["outcome"], done["executed_at"], done["failure_code"], ws)
             return
         now = server_now or self.runner.clock.now()
-        try:
-            self.api.ack_command(cid)
-        except (ApiError, NetworkError):
-            pass
+        seq = cmd.get("seq")
+        lock_family = cmd["type"] in ("LOCK", "UNLOCK")
+        max_seq = int(self.store.kv_get("lock_seq_max", 0) or 0)
         if parse_ts(cmd["expires_at"]) <= now:
             outcome, code = "FAILED", "EXPIRED_ON_DEVICE"
+        elif lock_family and seq is not None and int(seq) < max_seq:
+            outcome, code = "FAILED", "SUPERSEDED_ON_DEVICE"
         else:
+            self._send_ack(cid, seq, ws)
             try:
                 outcome, code = self.runner.execute_command(cmd["type"], cmd.get("grant_minutes"))
             except Exception:
                 log.exception("Thực thi lệnh lỗi")
                 outcome, code = "FAILED", "ENFORCEMENT_ERROR"
-        self.store.record_command(cid, cmd.get("seq"), cmd["type"], outcome, code, iso_z(now))
-        self.report_commands()
+            if lock_family and outcome == "EXECUTED" and seq is not None:
+                self.store.kv_set("lock_seq_max", max(max_seq, int(seq)))
+        executed_at = iso_z(self.runner.clock.now())
+        self.store.record_command(cid, seq, cmd["type"], outcome, code, executed_at)
+        self._send_result(cid, outcome, executed_at, code, ws)
+
+    def _send_ack(self, cid: str, seq, ws) -> None:
+        try:
+            if ws is not None:
+                ws.send("command.ack", {"command_id": cid, "seq": seq})
+            else:
+                self.api.ack_command(cid)
+        except Exception:
+            pass   # ack không bắt buộc: result gửi thẳng cũng được
+
+    def _send_result(self, cid: str, outcome: str, executed_at: str, code, ws) -> None:
+        if ws is not None:
+            try:
+                ws.send("command.result", {"command_id": cid, "outcome": outcome, "executed_at": executed_at,
+                                           "failure_code": code})
+                self.store.mark_command_reported(cid)
+                return
+            except Exception:
+                pass
+        try:
+            self.api.report_command(cid, outcome, executed_at, code)
+            self.store.mark_command_reported(cid)
+        except (ApiError, NetworkError):
+            pass   # report_commands() sẽ gửi lại sau
 
     def report_commands(self) -> None:
         for c in self.store.unreported_commands():
@@ -299,7 +339,7 @@ class ServerSync:
             self.store.mark_command_reported(command_id)
 
     # ------------------------------------------------------------- xóa dữ liệu
-    def handle_deletion(self, di: dict) -> None:
+    def handle_deletion(self, di: dict, ws=None) -> None:
         iid = di["instruction_id"]
         done = self.store.deletion_done(iid)
         if not done:
@@ -319,7 +359,10 @@ class ServerSync:
             self.store.record_deletion(iid, deleted_at)
             done = {"deleted_at": deleted_at, "confirmed": 0}
         if not done.get("confirmed"):
-            self.api.confirm_deletion(iid, done["deleted_at"])
+            if ws is not None:
+                ws.send("deletion.confirm", {"instruction_id": iid, "deleted_at": done["deleted_at"]})
+            else:
+                self.api.confirm_deletion(iid, done["deleted_at"])
             self.store.mark_deletion_confirmed(iid)
 
     # ----------------------------------------------------------- thu hồi máy

@@ -14,6 +14,7 @@ from service_runner import AgentRunner
 from sync_worker import ServerSync, load_cached_policy
 from time_tracker import TrustedClock
 from tray_ipc import TrayIPCBridge, TrayIPCServerThread
+from ws_client import WsClient
 import win_platform
 
 log = logging.getLogger("ogk")
@@ -46,6 +47,8 @@ class AgentCore:
         self.runner.set_identity(self.api.device_id, self.api.child_id)
         self.runner.load_cached_policy(load_cached_policy(self.store, self.api))
         self.sync = ServerSync(self.api, self.runner, self.store, on_policy_applied=win_platform.flush_dns_cache)
+        self.ws = WsClient(self.sync, self.cfg.ws_url, self.cfg.ca_bundle)
+        self.sync.ws = self.ws
         self.bridge = TrayIPCBridge(self.runner, self.api, self.store, self.sync)
         self.runner.ipc_bridge = self.bridge
         self.ipc = TrayIPCServerThread(self.bridge)
@@ -91,6 +94,7 @@ class AgentCore:
         self.runner.set_session_state(user=win_platform.active_console_user(), locked=False)
         self.ipc.start()
         self.sync.start()
+        self.ws.start()
         self._start_dns()
 
     def on_session_change(self, event_type: int) -> None:
@@ -115,6 +119,7 @@ class AgentCore:
             self.runner.tracker.flush()
         finally:
             self._stop_dns()
+            self.ws.stop()
             self.sync.stop()
             self.ipc.stop()
             self.api.close()

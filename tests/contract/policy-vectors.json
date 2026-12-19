@@ -1,0 +1,657 @@
+{
+  "schema": "ogk.contract-pack.vectors/1",
+  "warning": "TEST-ONLY key derived from a public seed. Never trust this key in production.",
+  "algorithm": "Ed25519 over canonical JSON bytes (agent-sync-protocol.md §5)",
+  "signing_key_id": "test-k1",
+  "public_key_b64": "MYHAOrzhtxIdtoXrgZIhKBHojt9s8dfrefLQuAETfzM=",
+  "agent_device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+  "vectors": [
+    {
+      "name": "policy-basic",
+      "note": "Complete document; signature verifies.",
+      "expect": "accept",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Gaming is blocked on school days",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "GAMING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "UNCLASSIFIED": {
+            "action": "ALLOW",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 12,
+        "device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+        "domains": [
+          {
+            "action": "BLOCK",
+            "domain": "videos.example",
+            "include_subdomains": true,
+            "reason": "Video site blocked"
+          }
+        ],
+        "effective_revision": 43,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 120,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiR2FtaW5nIGlzIGJsb2NrZWQgb24gc2Nob29sIGRheXMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiXX0sIkVOVEVSVEFJTk1FTlQiOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIkdBTUlORyI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfSwiU09DSUFMX05FVFdPUktJTkciOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIlVOQ0xBU1NJRklFRCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfX0sImNoaWxkX2lkIjoiMmI0ZDZmODAtMWEzYy00ZTVmLThhOWItMGMxZDJlM2Y0YTViIiwiY2xhc3NpZmljYXRpb25fcmV2aXNpb24iOjEyLCJkZXZpY2VfaWQiOiI2ZjFjMmE4ZS00ZDNiLTRjNWEtOWU3Zi0xYTJiM2M0ZDVlNmYiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6InZpZGVvcy5leGFtcGxlIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJWaWRlbyBzaXRlIGJsb2NrZWQifV0sImVmZmVjdGl2ZV9yZXZpc2lvbiI6NDMsImV4ZW1wdGlvbl9yZXZpc2lvbiI6MywiZXhlbXB0aW9ucyI6W3siaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVNRVJHRU5DWSIsInZhbHVlIjoiZW1lcmdlbmN5LmV4YW1wbGUifSx7ImluY2x1ZGVfc3ViZG9tYWlucyI6dHJ1ZSwia2luZCI6IkRPTUFJTiIsInB1cnBvc2UiOiJFRFVDQVRJT04iLCJ2YWx1ZSI6ImVkdWNhdGlvbi5leGFtcGxlIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTExLTI5VDA4OjE1OjAwLjAwMFoiLCJwcmVjZWRlbmNlIjpbIkVYRU1QVElPTiIsIkxPQ0tfQ09NTUFORCIsIlNDSEVEVUxFX09SX1FVT1RBIiwiQUxMT1dfUlVMRSIsIkJMT0NLX1JVTEUiLCJDQVRFR09SWV9CTE9DSyIsIkRFRkFVTFRfQUxMT1ciXSwic2FmZXNlYXJjaF9lbmFibGVkIjp0cnVlLCJzY2hlbWEiOiJvZ2sucG9saWN5LzEiLCJzY3JlZW5fdGltZSI6eyJncmFjZV9wZXJpb2Rfc2VjIjo2MCwic2NoZWR1bGVfc2xvdHMiOiIwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAiLCJ3YXJuaW5nX3RocmVzaG9sZHNfbWluIjpbMTAsNSwxXSwid2Vla2RheV9xdW90YV9taW4iOjEyMCwid2Vla2VuZF9xdW90YV9taW4iOjE4MH0sInNvdXJjZSI6eyJwb2xpY3lfaWQiOiI5YThiN2M2ZC01ZTRmLTRhM2ItOGMyZC0xZTBmOWE4YjdjNmQiLCJzY29wZSI6IkRFVklDRSIsInZlcnNpb24iOjd9LCJ0aW1lX3pvbmUiOiJBc2lhL0hvX0NoaV9NaW5oIn0=",
+      "sha256_hex": "724173eccdcc5dc64e2f59284f1800d86bff2cae5a87722248bec0a5576c76c8",
+      "signature_b64": "cZZtcilG8OuErSt/dgLa9ZNhqWHkXARP4LMkMrompwRUMP9Iv5ZIhWoWRxDfnd/I11kFS9ILpuPCTlM2DxKGBQ=="
+    },
+    {
+      "name": "policy-unicode-reason",
+      "note": "NFC Vietnamese text must serialize as raw UTF-8, not \\u escapes.",
+      "expect": "accept",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Không chơi game vào ngày đi học",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "GAMING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "UNCLASSIFIED": {
+            "action": "ALLOW",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 12,
+        "device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+        "domains": [
+          {
+            "action": "BLOCK",
+            "domain": "videos.example",
+            "include_subdomains": true,
+            "reason": "Video site blocked"
+          }
+        ],
+        "effective_revision": 43,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 120,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiS2jDtG5nIGNoxqFpIGdhbWUgdsOgbyBuZ8OgeSDEkWkgaOG7jWMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiXX0sIkVOVEVSVEFJTk1FTlQiOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIkdBTUlORyI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfSwiU09DSUFMX05FVFdPUktJTkciOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIlVOQ0xBU1NJRklFRCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfX0sImNoaWxkX2lkIjoiMmI0ZDZmODAtMWEzYy00ZTVmLThhOWItMGMxZDJlM2Y0YTViIiwiY2xhc3NpZmljYXRpb25fcmV2aXNpb24iOjEyLCJkZXZpY2VfaWQiOiI2ZjFjMmE4ZS00ZDNiLTRjNWEtOWU3Zi0xYTJiM2M0ZDVlNmYiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6InZpZGVvcy5leGFtcGxlIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJWaWRlbyBzaXRlIGJsb2NrZWQifV0sImVmZmVjdGl2ZV9yZXZpc2lvbiI6NDMsImV4ZW1wdGlvbl9yZXZpc2lvbiI6MywiZXhlbXB0aW9ucyI6W3siaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVNRVJHRU5DWSIsInZhbHVlIjoiZW1lcmdlbmN5LmV4YW1wbGUifSx7ImluY2x1ZGVfc3ViZG9tYWlucyI6dHJ1ZSwia2luZCI6IkRPTUFJTiIsInB1cnBvc2UiOiJFRFVDQVRJT04iLCJ2YWx1ZSI6ImVkdWNhdGlvbi5leGFtcGxlIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTExLTI5VDA4OjE1OjAwLjAwMFoiLCJwcmVjZWRlbmNlIjpbIkVYRU1QVElPTiIsIkxPQ0tfQ09NTUFORCIsIlNDSEVEVUxFX09SX1FVT1RBIiwiQUxMT1dfUlVMRSIsIkJMT0NLX1JVTEUiLCJDQVRFR09SWV9CTE9DSyIsIkRFRkFVTFRfQUxMT1ciXSwic2FmZXNlYXJjaF9lbmFibGVkIjp0cnVlLCJzY2hlbWEiOiJvZ2sucG9saWN5LzEiLCJzY3JlZW5fdGltZSI6eyJncmFjZV9wZXJpb2Rfc2VjIjo2MCwic2NoZWR1bGVfc2xvdHMiOiIwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAiLCJ3YXJuaW5nX3RocmVzaG9sZHNfbWluIjpbMTAsNSwxXSwid2Vla2RheV9xdW90YV9taW4iOjEyMCwid2Vla2VuZF9xdW90YV9taW4iOjE4MH0sInNvdXJjZSI6eyJwb2xpY3lfaWQiOiI5YThiN2M2ZC01ZTRmLTRhM2ItOGMyZC0xZTBmOWE4YjdjNmQiLCJzY29wZSI6IkRFVklDRSIsInZlcnNpb24iOjd9LCJ0aW1lX3pvbmUiOiJBc2lhL0hvX0NoaV9NaW5oIn0=",
+      "sha256_hex": "28f7ca3679087ba9205d16aaf0f6b484423dbc9bccb6d7abad4810cd52062039",
+      "signature_b64": "sRHp+KZ3z5cqHskNVlxPK+EDhgOm3Hy+m4H8SBNto6+LT1f88QVx1kh/un4pa0KjyTmDAys7P5YAdWi0PC6UAg=="
+    },
+    {
+      "name": "policy-revision-42",
+      "note": "Anti-rollback: after applying revision 43, an agent must ignore revision 42.",
+      "expect": "accept-then-ignore",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Gaming is blocked on school days",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "GAMING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "UNCLASSIFIED": {
+            "action": "ALLOW",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 12,
+        "device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+        "domains": [
+          {
+            "action": "BLOCK",
+            "domain": "videos.example",
+            "include_subdomains": true,
+            "reason": "Video site blocked"
+          }
+        ],
+        "effective_revision": 42,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 120,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiR2FtaW5nIGlzIGJsb2NrZWQgb24gc2Nob29sIGRheXMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiXX0sIkVOVEVSVEFJTk1FTlQiOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIkdBTUlORyI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfSwiU09DSUFMX05FVFdPUktJTkciOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIlVOQ0xBU1NJRklFRCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfX0sImNoaWxkX2lkIjoiMmI0ZDZmODAtMWEzYy00ZTVmLThhOWItMGMxZDJlM2Y0YTViIiwiY2xhc3NpZmljYXRpb25fcmV2aXNpb24iOjEyLCJkZXZpY2VfaWQiOiI2ZjFjMmE4ZS00ZDNiLTRjNWEtOWU3Zi0xYTJiM2M0ZDVlNmYiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6InZpZGVvcy5leGFtcGxlIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJWaWRlbyBzaXRlIGJsb2NrZWQifV0sImVmZmVjdGl2ZV9yZXZpc2lvbiI6NDIsImV4ZW1wdGlvbl9yZXZpc2lvbiI6MywiZXhlbXB0aW9ucyI6W3siaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVNRVJHRU5DWSIsInZhbHVlIjoiZW1lcmdlbmN5LmV4YW1wbGUifSx7ImluY2x1ZGVfc3ViZG9tYWlucyI6dHJ1ZSwia2luZCI6IkRPTUFJTiIsInB1cnBvc2UiOiJFRFVDQVRJT04iLCJ2YWx1ZSI6ImVkdWNhdGlvbi5leGFtcGxlIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTExLTI5VDA4OjE1OjAwLjAwMFoiLCJwcmVjZWRlbmNlIjpbIkVYRU1QVElPTiIsIkxPQ0tfQ09NTUFORCIsIlNDSEVEVUxFX09SX1FVT1RBIiwiQUxMT1dfUlVMRSIsIkJMT0NLX1JVTEUiLCJDQVRFR09SWV9CTE9DSyIsIkRFRkFVTFRfQUxMT1ciXSwic2FmZXNlYXJjaF9lbmFibGVkIjp0cnVlLCJzY2hlbWEiOiJvZ2sucG9saWN5LzEiLCJzY3JlZW5fdGltZSI6eyJncmFjZV9wZXJpb2Rfc2VjIjo2MCwic2NoZWR1bGVfc2xvdHMiOiIwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAiLCJ3YXJuaW5nX3RocmVzaG9sZHNfbWluIjpbMTAsNSwxXSwid2Vla2RheV9xdW90YV9taW4iOjEyMCwid2Vla2VuZF9xdW90YV9taW4iOjE4MH0sInNvdXJjZSI6eyJwb2xpY3lfaWQiOiI5YThiN2M2ZC01ZTRmLTRhM2ItOGMyZC0xZTBmOWE4YjdjNmQiLCJzY29wZSI6IkRFVklDRSIsInZlcnNpb24iOjd9LCJ0aW1lX3pvbmUiOiJBc2lhL0hvX0NoaV9NaW5oIn0=",
+      "sha256_hex": "5f20025aaf1868c8337108cf9c6b6f9ce58b4bb74d4f262c3b5bcbbd36899730",
+      "signature_b64": "V6jfqfviR9o+zUl0HDntJxhfoi+zQGEH3puk7V62gu7Q8hoQ2MfxyltbZLOltzyFs/PI3O4t7gvE33QWKfsJDg=="
+    },
+    {
+      "name": "policy-tampered",
+      "note": "Document bytes changed after signing; signature verification must fail.",
+      "expect": "reject-signature",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Gaming is blocked on school days",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "GAMING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "UNCLASSIFIED": {
+            "action": "ALLOW",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 12,
+        "device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+        "domains": [
+          {
+            "action": "BLOCK",
+            "domain": "videos.example",
+            "include_subdomains": true,
+            "reason": "Video site blocked"
+          }
+        ],
+        "effective_revision": 43,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 999,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiR2FtaW5nIGlzIGJsb2NrZWQgb24gc2Nob29sIGRheXMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiXX0sIkVOVEVSVEFJTk1FTlQiOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIkdBTUlORyI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfSwiU09DSUFMX05FVFdPUktJTkciOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIlVOQ0xBU1NJRklFRCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfX0sImNoaWxkX2lkIjoiMmI0ZDZmODAtMWEzYy00ZTVmLThhOWItMGMxZDJlM2Y0YTViIiwiY2xhc3NpZmljYXRpb25fcmV2aXNpb24iOjEyLCJkZXZpY2VfaWQiOiI2ZjFjMmE4ZS00ZDNiLTRjNWEtOWU3Zi0xYTJiM2M0ZDVlNmYiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6InZpZGVvcy5leGFtcGxlIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJWaWRlbyBzaXRlIGJsb2NrZWQifV0sImVmZmVjdGl2ZV9yZXZpc2lvbiI6NDMsImV4ZW1wdGlvbl9yZXZpc2lvbiI6MywiZXhlbXB0aW9ucyI6W3siaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVNRVJHRU5DWSIsInZhbHVlIjoiZW1lcmdlbmN5LmV4YW1wbGUifSx7ImluY2x1ZGVfc3ViZG9tYWlucyI6dHJ1ZSwia2luZCI6IkRPTUFJTiIsInB1cnBvc2UiOiJFRFVDQVRJT04iLCJ2YWx1ZSI6ImVkdWNhdGlvbi5leGFtcGxlIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTExLTI5VDA4OjE1OjAwLjAwMFoiLCJwcmVjZWRlbmNlIjpbIkVYRU1QVElPTiIsIkxPQ0tfQ09NTUFORCIsIlNDSEVEVUxFX09SX1FVT1RBIiwiQUxMT1dfUlVMRSIsIkJMT0NLX1JVTEUiLCJDQVRFR09SWV9CTE9DSyIsIkRFRkFVTFRfQUxMT1ciXSwic2FmZXNlYXJjaF9lbmFibGVkIjp0cnVlLCJzY2hlbWEiOiJvZ2sucG9saWN5LzEiLCJzY3JlZW5fdGltZSI6eyJncmFjZV9wZXJpb2Rfc2VjIjo2MCwic2NoZWR1bGVfc2xvdHMiOiIwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAiLCJ3YXJuaW5nX3RocmVzaG9sZHNfbWluIjpbMTAsNSwxXSwid2Vla2RheV9xdW90YV9taW4iOjk5OSwid2Vla2VuZF9xdW90YV9taW4iOjE4MH0sInNvdXJjZSI6eyJwb2xpY3lfaWQiOiI5YThiN2M2ZC01ZTRmLTRhM2ItOGMyZC0xZTBmOWE4YjdjNmQiLCJzY29wZSI6IkRFVklDRSIsInZlcnNpb24iOjd9LCJ0aW1lX3pvbmUiOiJBc2lhL0hvX0NoaV9NaW5oIn0=",
+      "sha256_hex": "b9f10a981050ac39a998724d45c6bae7877905c3a89668ed5c6648bb035d2854",
+      "signature_b64": "cZZtcilG8OuErSt/dgLa9ZNhqWHkXARP4LMkMrompwRUMP9Iv5ZIhWoWRxDfnd/I11kFS9ILpuPCTlM2DxKGBQ=="
+    },
+    {
+      "name": "policy-wrong-device",
+      "note": "Valid signature, but device_id differs from the agent's own id.",
+      "expect": "reject-device",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Gaming is blocked on school days",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "GAMING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "ALLOW",
+            "domains": []
+          },
+          "UNCLASSIFIED": {
+            "action": "ALLOW",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 12,
+        "device_id": "00000000-0000-4000-8000-000000000000",
+        "domains": [
+          {
+            "action": "BLOCK",
+            "domain": "videos.example",
+            "include_subdomains": true,
+            "reason": "Video site blocked"
+          }
+        ],
+        "effective_revision": 43,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 120,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiR2FtaW5nIGlzIGJsb2NrZWQgb24gc2Nob29sIGRheXMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiXX0sIkVOVEVSVEFJTk1FTlQiOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIkdBTUlORyI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfSwiU09DSUFMX05FVFdPUktJTkciOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbXX0sIlVOQ0xBU1NJRklFRCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOltdfX0sImNoaWxkX2lkIjoiMmI0ZDZmODAtMWEzYy00ZTVmLThhOWItMGMxZDJlM2Y0YTViIiwiY2xhc3NpZmljYXRpb25fcmV2aXNpb24iOjEyLCJkZXZpY2VfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6InZpZGVvcy5leGFtcGxlIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJWaWRlbyBzaXRlIGJsb2NrZWQifV0sImVmZmVjdGl2ZV9yZXZpc2lvbiI6NDMsImV4ZW1wdGlvbl9yZXZpc2lvbiI6MywiZXhlbXB0aW9ucyI6W3siaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVNRVJHRU5DWSIsInZhbHVlIjoiZW1lcmdlbmN5LmV4YW1wbGUifSx7ImluY2x1ZGVfc3ViZG9tYWlucyI6dHJ1ZSwia2luZCI6IkRPTUFJTiIsInB1cnBvc2UiOiJFRFVDQVRJT04iLCJ2YWx1ZSI6ImVkdWNhdGlvbi5leGFtcGxlIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTExLTI5VDA4OjE1OjAwLjAwMFoiLCJwcmVjZWRlbmNlIjpbIkVYRU1QVElPTiIsIkxPQ0tfQ09NTUFORCIsIlNDSEVEVUxFX09SX1FVT1RBIiwiQUxMT1dfUlVMRSIsIkJMT0NLX1JVTEUiLCJDQVRFR09SWV9CTE9DSyIsIkRFRkFVTFRfQUxMT1ciXSwic2FmZXNlYXJjaF9lbmFibGVkIjp0cnVlLCJzY2hlbWEiOiJvZ2sucG9saWN5LzEiLCJzY3JlZW5fdGltZSI6eyJncmFjZV9wZXJpb2Rfc2VjIjo2MCwic2NoZWR1bGVfc2xvdHMiOiIwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAwMDAwMDAwMDAwMDAwMDExMTExMTExMTExMTExMTExMTExMTExMTExMTEwMDAwMDAiLCJ3YXJuaW5nX3RocmVzaG9sZHNfbWluIjpbMTAsNSwxXSwid2Vla2RheV9xdW90YV9taW4iOjEyMCwid2Vla2VuZF9xdW90YV9taW4iOjE4MH0sInNvdXJjZSI6eyJwb2xpY3lfaWQiOiI5YThiN2M2ZC01ZTRmLTRhM2ItOGMyZC0xZTBmOWE4YjdjNmQiLCJzY29wZSI6IkRFVklDRSIsInZlcnNpb24iOjd9LCJ0aW1lX3pvbmUiOiJBc2lhL0hvX0NoaV9NaW5oIn0=",
+      "sha256_hex": "57539ac6d31cb8df01c9af7a38ec6d83a26d23e43ba999d3bc4f8fe974819bd7",
+      "signature_b64": "SyNc4YrkBqyKNgQ3OZJafN4u2ATo508qWWRZp1OgbeVfsbhV0xEXic27Pi4LczfKzqMPLRHBw0ghSU8xi4wABA=="
+    },
+    {
+      "name": "policy-populated-categories",
+      "note": "Populated categories, both actions, UNCLASSIFIED blocked; every category domain covers its subdomains; ALLOW_RULE beats CATEGORY_BLOCK and BLOCK_RULE.",
+      "expect": "accept",
+      "document": {
+        "applications": [
+          {
+            "action": "BLOCK",
+            "match_type": "EXE_NAME",
+            "reason": "Gaming is blocked on school days",
+            "value": "game.exe"
+          }
+        ],
+        "categories": {
+          "AGE_INAPPROPRIATE": {
+            "action": "BLOCK",
+            "domains": [
+              "adult-one.example",
+              "adult-two.example"
+            ]
+          },
+          "EDUCATION": {
+            "action": "ALLOW",
+            "domains": [
+              "learn.example",
+              "school.example"
+            ]
+          },
+          "ENTERTAINMENT": {
+            "action": "ALLOW",
+            "domains": [
+              "movies.example",
+              "music.example"
+            ]
+          },
+          "GAMING": {
+            "action": "BLOCK",
+            "domains": [
+              "example-game.example",
+              "play.example"
+            ]
+          },
+          "SOCIAL_NETWORKING": {
+            "action": "BLOCK",
+            "domains": [
+              "chat.example",
+              "friends.example"
+            ]
+          },
+          "UNCLASSIFIED": {
+            "action": "BLOCK",
+            "domains": []
+          }
+        },
+        "child_id": "2b4d6f80-1a3c-4e5f-8a9b-0c1d2e3f4a5b",
+        "classification_revision": 1,
+        "device_id": "6f1c2a8e-4d3b-4c5a-9e7f-1a2b3c4d5e6f",
+        "domains": [
+          {
+            "action": "ALLOW",
+            "domain": "example.com",
+            "include_subdomains": true,
+            "reason": "Allowed with its subdomains"
+          },
+          {
+            "action": "ALLOW",
+            "domain": "vn.example-game.example",
+            "include_subdomains": false,
+            "reason": "Allowed although its category is blocked"
+          },
+          {
+            "action": "BLOCK",
+            "domain": "ads.example.com",
+            "include_subdomains": false,
+            "reason": "Blocked, but the allow rule for example.com wins"
+          }
+        ],
+        "effective_revision": 43,
+        "exemption_revision": 3,
+        "exemptions": [
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EMERGENCY",
+            "value": "emergency.example"
+          },
+          {
+            "include_subdomains": true,
+            "kind": "DOMAIN",
+            "purpose": "EDUCATION",
+            "value": "education.example"
+          }
+        ],
+        "issued_at": "2026-11-29T08:15:00.000Z",
+        "precedence": [
+          "EXEMPTION",
+          "LOCK_COMMAND",
+          "SCHEDULE_OR_QUOTA",
+          "ALLOW_RULE",
+          "BLOCK_RULE",
+          "CATEGORY_BLOCK",
+          "DEFAULT_ALLOW"
+        ],
+        "safesearch_enabled": true,
+        "schema": "ogk.policy/1",
+        "screen_time": {
+          "grace_period_sec": 60,
+          "schedule_slots": "000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000000000000000001111111111111111111111111111000000",
+          "warning_thresholds_min": [
+            10,
+            5,
+            1
+          ],
+          "weekday_quota_min": 120,
+          "weekend_quota_min": 180
+        },
+        "source": {
+          "policy_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "scope": "DEVICE",
+          "version": 7
+        },
+        "time_zone": "Asia/Ho_Chi_Minh"
+      },
+      "canonical_b64": "eyJhcHBsaWNhdGlvbnMiOlt7ImFjdGlvbiI6IkJMT0NLIiwibWF0Y2hfdHlwZSI6IkVYRV9OQU1FIiwicmVhc29uIjoiR2FtaW5nIGlzIGJsb2NrZWQgb24gc2Nob29sIGRheXMiLCJ2YWx1ZSI6ImdhbWUuZXhlIn1dLCJjYXRlZ29yaWVzIjp7IkFHRV9JTkFQUFJPUFJJQVRFIjp7ImFjdGlvbiI6IkJMT0NLIiwiZG9tYWlucyI6WyJhZHVsdC1vbmUuZXhhbXBsZSIsImFkdWx0LXR3by5leGFtcGxlIl19LCJFRFVDQVRJT04iOnsiYWN0aW9uIjoiQUxMT1ciLCJkb21haW5zIjpbImxlYXJuLmV4YW1wbGUiLCJzY2hvb2wuZXhhbXBsZSJdfSwiRU5URVJUQUlOTUVOVCI6eyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbnMiOlsibW92aWVzLmV4YW1wbGUiLCJtdXNpYy5leGFtcGxlIl19LCJHQU1JTkciOnsiYWN0aW9uIjoiQkxPQ0siLCJkb21haW5zIjpbImV4YW1wbGUtZ2FtZS5leGFtcGxlIiwicGxheS5leGFtcGxlIl19LCJTT0NJQUxfTkVUV09SS0lORyI6eyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbnMiOlsiY2hhdC5leGFtcGxlIiwiZnJpZW5kcy5leGFtcGxlIl19LCJVTkNMQVNTSUZJRUQiOnsiYWN0aW9uIjoiQkxPQ0siLCJkb21haW5zIjpbXX19LCJjaGlsZF9pZCI6IjJiNGQ2ZjgwLTFhM2MtNGU1Zi04YTliLTBjMWQyZTNmNGE1YiIsImNsYXNzaWZpY2F0aW9uX3JldmlzaW9uIjoxLCJkZXZpY2VfaWQiOiI2ZjFjMmE4ZS00ZDNiLTRjNWEtOWU3Zi0xYTJiM2M0ZDVlNmYiLCJkb21haW5zIjpbeyJhY3Rpb24iOiJBTExPVyIsImRvbWFpbiI6ImV4YW1wbGUuY29tIiwiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJyZWFzb24iOiJBbGxvd2VkIHdpdGggaXRzIHN1YmRvbWFpbnMifSx7ImFjdGlvbiI6IkFMTE9XIiwiZG9tYWluIjoidm4uZXhhbXBsZS1nYW1lLmV4YW1wbGUiLCJpbmNsdWRlX3N1YmRvbWFpbnMiOmZhbHNlLCJyZWFzb24iOiJBbGxvd2VkIGFsdGhvdWdoIGl0cyBjYXRlZ29yeSBpcyBibG9ja2VkIn0seyJhY3Rpb24iOiJCTE9DSyIsImRvbWFpbiI6ImFkcy5leGFtcGxlLmNvbSIsImluY2x1ZGVfc3ViZG9tYWlucyI6ZmFsc2UsInJlYXNvbiI6IkJsb2NrZWQsIGJ1dCB0aGUgYWxsb3cgcnVsZSBmb3IgZXhhbXBsZS5jb20gd2lucyJ9XSwiZWZmZWN0aXZlX3JldmlzaW9uIjo0MywiZXhlbXB0aW9uX3JldmlzaW9uIjozLCJleGVtcHRpb25zIjpbeyJpbmNsdWRlX3N1YmRvbWFpbnMiOnRydWUsImtpbmQiOiJET01BSU4iLCJwdXJwb3NlIjoiRU1FUkdFTkNZIiwidmFsdWUiOiJlbWVyZ2VuY3kuZXhhbXBsZSJ9LHsiaW5jbHVkZV9zdWJkb21haW5zIjp0cnVlLCJraW5kIjoiRE9NQUlOIiwicHVycG9zZSI6IkVEVUNBVElPTiIsInZhbHVlIjoiZWR1Y2F0aW9uLmV4YW1wbGUifV0sImlzc3VlZF9hdCI6IjIwMjYtMTEtMjlUMDg6MTU6MDAuMDAwWiIsInByZWNlZGVuY2UiOlsiRVhFTVBUSU9OIiwiTE9DS19DT01NQU5EIiwiU0NIRURVTEVfT1JfUVVPVEEiLCJBTExPV19SVUxFIiwiQkxPQ0tfUlVMRSIsIkNBVEVHT1JZX0JMT0NLIiwiREVGQVVMVF9BTExPVyJdLCJzYWZlc2VhcmNoX2VuYWJsZWQiOnRydWUsInNjaGVtYSI6Im9nay5wb2xpY3kvMSIsInNjcmVlbl90aW1lIjp7ImdyYWNlX3BlcmlvZF9zZWMiOjYwLCJzY2hlZHVsZV9zbG90cyI6IjAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMDAwMDAwMDAwMDAwMDAwMTExMTExMTExMTExMTExMTExMTExMTExMTExMTAwMDAwMCIsIndhcm5pbmdfdGhyZXNob2xkc19taW4iOlsxMCw1LDFdLCJ3ZWVrZGF5X3F1b3RhX21pbiI6MTIwLCJ3ZWVrZW5kX3F1b3RhX21pbiI6MTgwfSwic291cmNlIjp7InBvbGljeV9pZCI6IjlhOGI3YzZkLTVlNGYtNGEzYi04YzJkLTFlMGY5YThiN2M2ZCIsInNjb3BlIjoiREVWSUNFIiwidmVyc2lvbiI6N30sInRpbWVfem9uZSI6IkFzaWEvSG9fQ2hpX01pbmgifQ==",
+      "sha256_hex": "2db42e953d249436b8a9913a392fbfc1db211dc5bfb2795a07aef2e825570d89",
+      "signature_b64": "Lh1Hnd/6bMcLy2TJw8bs7m75tKkqJAN9ivtVcG/Ru74pT5N+cafe25kHWviIhCyixZ8WZofFCISWBCwkM3QmDw=="
+    }
+  ]
+}

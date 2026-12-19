@@ -1,9 +1,10 @@
 """Quyết định lọc một tên miền theo chính sách đã ký (F2).
 
-Thứ tự đọc từ mảng `precedence` trong chính sách (mặc định v1.4.0):
+Thứ tự đọc từ mảng `precedence` trong chính sách đã ký, không viết cứng (agent-sync-protocol §5, v1.4.0):
     EXEMPTION > LOCK_COMMAND > SCHEDULE_OR_QUOTA > ALLOW_RULE > BLOCK_RULE > CATEGORY_BLOCK > DEFAULT_ALLOW
-LOCK_COMMAND và SCHEDULE_OR_QUOTA khóa cả máy (Tray gọi LockWorkStation), nên ở tầng DNS hai bước này
-không chặn thêm gì: nếu chặn DNS lúc khóa, agent sẽ mất đường nhận lệnh UNLOCK từ server.
+Loại đầu tiên khớp sẽ quyết định. Lúc có lệnh khóa, ngoài giờ hoặc hết hạn mức thì mọi trang bị chặn trừ
+tài nguyên miễn chặn. Kết nối của chính agent tới server (và chặn DoH) đứng ngoài luật của phụ huynh,
+nếu không agent sẽ mất đường nhận lệnh UNLOCK.
 """
 from __future__ import annotations
 
@@ -73,13 +74,19 @@ def safesearch_target(qname: str) -> str | None:
 
 
 @dataclass
+class LockState:
+    lock_command: bool = False          # lệnh khẩn LOCK đang có hiệu lực
+    schedule_or_quota: bool = False     # ngoài khung giờ, hoặc hết hạn mức (kể cả hết ân hạn)
+
+
+@dataclass
 class Decision:
     action: str                 # allow | block | safesearch
     qname: str
     subject: str                # tên miền gốc (đúng dạng subject của sự kiện)
     reason: str
     set_by: str                 # parent | system_safety | default
-    rule: str                   # bước trong precedence đã quyết định
+    rule: str                   # loại trong precedence đã quyết định
     safesearch_cname: str | None = None
     notify: bool = True         # có báo Tray không (DoH chạy ngầm thì không)
 
@@ -88,61 +95,61 @@ class Decision:
 
 
 class DomainPolicyFilter:
-    def __init__(self, policy: EffectivePolicy | None = None, internal_allow: set[str] | None = None,
-                 safety_exemptions: set[str] | None = None):
+    def __init__(self, policy: EffectivePolicy | None = None, internal_allow: set[str] | None = None):
         self.internal_allow = {normalize_domain(d) for d in (internal_allow or set())}
-        # Miễn chặn tối thiểu kể cả khi chính sách chưa kịp tải (NT6).
-        self.safety_exemptions = {normalize_domain(d) for d in (safety_exemptions or set())}
         self.set_policy(policy or EffectivePolicy.server_default())
 
     def set_policy(self, policy: EffectivePolicy) -> None:
         self.policy = policy
-        self.exemptions = set(policy.exemption_domains) | self.safety_exemptions
-        self.allow_rules = [r for r in policy.domain_rules if r.action == "ALLOW"]
-        self.block_rules = [r for r in policy.domain_rules if r.action == "BLOCK"]
-        self.blocked_categories = [c for c in CATEGORY_CODES if policy.categories.get(c) == "BLOCK"]
-        self._all_classified = {d for c in CATEGORY_CODES for d in policy.category_domains.get(c, [])}
 
-    def _category_of(self, qname: str) -> str:
-        for c in CATEGORY_CODES:
-            if c == "UNCLASSIFIED":
-                continue
-            for d in self.policy.category_domains.get(c, []):
-                if _match(qname, d):
-                    return c
-        return "UNCLASSIFIED"
+    def _category_block(self, q: str) -> str | None:
+        """Giống server: tên miền nằm trong danh sách nhóm nào thì theo nhóm đó; không nằm trong nhóm nào
+        thì theo UNCLASSIFIED. Trả mã nhóm bị chặn, hoặc None."""
+        listed = [c for c in CATEGORY_CODES if c != "UNCLASSIFIED"
+                  and any(_match(q, d) for d in self.policy.category_domains.get(c, []))]
+        if listed:
+            blocked = [c for c in listed if self.policy.categories.get(c) == "BLOCK"]
+            return blocked[0] if blocked else None
+        return "UNCLASSIFIED" if self.policy.categories.get("UNCLASSIFIED") == "BLOCK" else None
 
-    def evaluate(self, raw_domain: str) -> Decision:
+    def evaluate(self, raw_domain: str, lock: LockState | None = None) -> Decision:
         q = normalize_domain(raw_domain)
         subject = registrable_domain(q)
+        lock = lock or LockState()
+        pol = self.policy
 
-        # Kênh của chính agent tới server và DoH: ngoài luật của phụ huynh.
         if any(_match(q, d) for d in self.internal_allow):
             return Decision("allow", q, subject, "Kết nối của OpenGuard Kids", "system_safety", "INTERNAL", notify=False)
         if q == DOH_CANARY or any(_match(q, d) for d in DOH_DOMAINS):
             return Decision("block", q, subject, "Chặn DNS mã hóa để bộ lọc hoạt động đúng", "system_safety",
                             "DOH", notify=False)
 
-        for step in self.policy.precedence:
-            if step == "EXEMPTION":
-                if any(_match(q, d) for d in self.exemptions):
-                    return Decision("allow", q, subject, "Luôn được phép (trang thiết yếu, khẩn cấp)", "system_safety", step)
-            elif step == "ALLOW_RULE":
-                for r in self.allow_rules:
-                    if _match(q, r.domain, r.include_subdomains):
-                        return self._with_safesearch(Decision("allow", q, subject, r.reason or "Bố mẹ cho phép", "parent", step))
-            elif step == "BLOCK_RULE":
-                for r in self.block_rules:
-                    if _match(q, r.domain, r.include_subdomains):
-                        return Decision("block", q, subject, r.reason or "Bố mẹ chặn trang này", "parent", step)
-            elif step == "CATEGORY_BLOCK":
-                if self.blocked_categories:
-                    cat = self._category_of(q)
-                    if cat in self.blocked_categories:
-                        return Decision("block", q, subject, f"Trang thuộc nhóm bị chặn: {CATEGORY_LABELS.get(cat, cat)}",
-                                        "parent", step)
-            elif step == "DEFAULT_ALLOW":
-                return self._with_safesearch(Decision("allow", q, subject, "Mặc định cho phép", "default", step))
+        for kind in pol.precedence:
+            if kind == "EXEMPTION":
+                if any(_match(q, e.value, e.include_subdomains) for e in pol.exemption_domains):
+                    return Decision("allow", q, subject, "Luôn được phép (trang thiết yếu, khẩn cấp)", "system_safety", kind)
+            elif kind == "LOCK_COMMAND":
+                if lock.lock_command:
+                    return Decision("block", q, subject, "Bố mẹ đang tạm khóa máy", "parent", kind, notify=False)
+            elif kind == "SCHEDULE_OR_QUOTA":
+                if lock.schedule_or_quota:
+                    return Decision("block", q, subject, "Ngoài giờ được dùng hoặc đã hết giờ hôm nay", "parent",
+                                    kind, notify=False)
+            elif kind == "ALLOW_RULE":
+                for r in pol.domain_rules:
+                    if r.action == "ALLOW" and _match(q, r.domain, r.include_subdomains):
+                        return self._with_safesearch(Decision("allow", q, subject, r.reason or "Bố mẹ cho phép", "parent", kind))
+            elif kind == "BLOCK_RULE":
+                for r in pol.domain_rules:
+                    if r.action == "BLOCK" and _match(q, r.domain, r.include_subdomains):
+                        return Decision("block", q, subject, r.reason or "Bố mẹ chặn trang này", "parent", kind)
+            elif kind == "CATEGORY_BLOCK":
+                cat = self._category_block(q)
+                if cat:
+                    return Decision("block", q, subject, f"Trang thuộc nhóm bị chặn: {CATEGORY_LABELS.get(cat, cat)}",
+                                    "parent", kind)
+            elif kind == "DEFAULT_ALLOW":
+                return self._with_safesearch(Decision("allow", q, subject, "Mặc định cho phép", "default", kind))
         return self._with_safesearch(Decision("allow", q, subject, "Mặc định cho phép", "default", "DEFAULT_ALLOW"))
 
     def _with_safesearch(self, d: Decision) -> Decision:

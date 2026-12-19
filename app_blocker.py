@@ -1,9 +1,11 @@
 """Kiểm soát ứng dụng (F2) và ghi nhận ứng dụng mở/đóng (F3).
 
 Đối chiếu theo tên tệp .exe VÀ mã SHA-256 của tệp thực thi, nên đổi tên notepad.exe thành
-game.exe vẫn bị nhận ra nếu phụ huynh chặn theo mã băm. Luật cho phép thắng luật chặn
-(precedence ALLOW_RULE > BLOCK_RULE). Mã băm được nhớ theo (đường dẫn, kích thước, thời gian sửa)
-để không phải băm lại mọi tiến trình mỗi 2 giây.
+game.exe vẫn bị nhận ra nếu phụ huynh chặn theo mã băm. Thứ tự quyết định đọc từ `precedence` của chính
+sách (miễn chặn > luật cho phép > luật chặn > mặc định cho phép; nhóm nội dung chỉ áp cho website).
+Lúc khóa máy (lệnh khóa, ngoài giờ, hết hạn mức) Service KHÔNG tắt hàng loạt ứng dụng: Tray đã khóa màn hình
+bằng LockWorkStation, tắt ứng dụng sẽ làm trẻ mất bài đang làm dở.
+Mã băm được nhớ theo (đường dẫn, kích thước, thời gian sửa) để không phải băm lại mọi tiến trình mỗi 2 giây.
 """
 from __future__ import annotations
 
@@ -77,30 +79,38 @@ class AppBlocker:
         self.set_policy(policy or EffectivePolicy())
 
     def set_policy(self, policy: EffectivePolicy) -> None:
-        self.allow_names = {r.value for r in policy.app_rules if r.action == "ALLOW" and r.match_type == "EXE_NAME"}
-        self.allow_hashes = {r.value for r in policy.app_rules if r.action == "ALLOW" and r.match_type == "SHA256"}
-        self.block_names = {r.value: r for r in policy.app_rules if r.action == "BLOCK" and r.match_type == "EXE_NAME"}
-        self.block_hashes = {r.value: r for r in policy.app_rules if r.action == "BLOCK" and r.match_type == "SHA256"}
+        self.policy = policy
+        self._need_hash = any(r.match_type == "SHA256" for r in policy.app_rules) or \
+            any(e.kind == "SHA256" for e in policy.exemptions)
 
     @property
     def has_rules(self) -> bool:
-        return bool(self.block_names or self.block_hashes)
+        return bool(self.policy.app_rules)
 
     def evaluate(self, name: str, exe_path: str | None) -> AppDecision:
         n = (name or "").lower()
         if n in PROTECTED_EXE:
             return AppDecision("allow", n, "Tiến trình hệ thống", "system_safety")
-        need_hash = bool(self.block_hashes or self.allow_hashes)
-        sha = self.hashes.get(exe_path) if (need_hash and exe_path) else None
-        # ALLOW_RULE trước BLOCK_RULE
-        if n in self.allow_names or (sha and sha in self.allow_hashes):
-            return AppDecision("allow", n, "Bố mẹ cho phép", "parent")
-        if sha and sha in self.block_hashes:
-            r = self.block_hashes[sha]
-            return AppDecision("block", n, r.reason or "Ứng dụng bị chặn theo mã tệp", "parent", "sha256")
-        if n in self.block_names:
-            r = self.block_names[n]
-            return AppDecision("block", n, r.reason or "Ứng dụng bị chặn", "parent", "name")
+        sha = self.hashes.get(exe_path) if (self._need_hash and exe_path) else None
+
+        def names(match_type: str, value: str) -> bool:
+            return (match_type == "EXE_NAME" and value == n) or (match_type == "SHA256" and sha is not None and value == sha)
+
+        for kind in self.policy.precedence:
+            if kind == "EXEMPTION":
+                if any(names(e.kind, e.value) for e in self.policy.exemptions):
+                    return AppDecision("allow", n, "Luôn được phép", "system_safety")
+            elif kind in ("ALLOW_RULE", "BLOCK_RULE"):
+                action = "ALLOW" if kind == "ALLOW_RULE" else "BLOCK"
+                for r in self.policy.app_rules:
+                    if r.action == action and names(r.match_type, r.value):
+                        if action == "ALLOW":
+                            return AppDecision("allow", n, r.reason or "Bố mẹ cho phép", "parent")
+                        by = "sha256" if r.match_type == "SHA256" else "name"
+                        return AppDecision("block", n, r.reason or "Ứng dụng bị chặn", "parent", by)
+            elif kind == "DEFAULT_ALLOW":
+                break
+            # LOCK_COMMAND / SCHEDULE_OR_QUOTA: xử lý bằng khóa màn hình; CATEGORY_BLOCK: chỉ cho website
         return AppDecision("allow", n, "Mặc định cho phép", "default")
 
     def terminate(self, proc: psutil.Process) -> bool:

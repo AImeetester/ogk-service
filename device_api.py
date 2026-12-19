@@ -3,10 +3,12 @@
 - Token thiết bị: access 15 phút + refresh 90 ngày xoay vòng, lưu bằng DPAPI, không bao giờ đưa cho Tray.
 - Refresh mất phản hồi: gửi lại cùng Idempotency-Key trong 60 giây (không bị coi là dùng lại).
 - 403 DEVICE_REVOKED: ném DeviceRevoked để agent xóa trạng thái cục bộ.
-- Ghim chứng chỉ (F5): so SHA-256 khóa công khai (SPKI) của chứng chỉ server với danh sách cấu hình.
+- Ghim chứng chỉ (F5, agent-sync-protocol §2): SHA-256 (base64) của SPKI chứng chỉ lá phải nằm trong danh sách
+  pin (bản hiện tại + bản dự phòng), ngoài việc kiểm tra CA và tên miền như thường; không khớp thì từ chối.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import platform
 import ssl
@@ -90,6 +92,24 @@ def _parse_error(resp: httpx.Response) -> ApiError:
     return cls(resp.status_code, code, err.get("message", ""), body, retry_after)
 
 
+def _normalize_pin(pin: str) -> str:
+    """Nhận pin dạng base64 (như tls/pins.json của Contract Pack) hoặc hex; đưa về base64."""
+    p = pin.strip()
+    hexchars = p.lower().replace(":", "")
+    if len(hexchars) == 64 and all(c in "0123456789abcdef" for c in hexchars):
+        return base64.b64encode(bytes.fromhex(hexchars)).decode()
+    return p
+
+
+def spki_pin_of(der_cert: bytes) -> str:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    spki = x509.load_der_x509_certificate(der_cert).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return base64.b64encode(hashlib.sha256(spki).digest()).decode()
+
+
 def _iso_to_dt(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
@@ -103,7 +123,7 @@ class DeviceApi:
         verify: bool | str | ssl.SSLContext = cfg.ca_bundle or True
         self._http = httpx.Client(base_url=cfg.api_base.rstrip("/"), timeout=15.0, verify=verify,
                                   transport=transport, headers={"User-Agent": f"OGK-Agent/{AGENT_VERSION}"})
-        self._pins = {p.lower().replace(":", "") for p in (cfg.pinned_spki_sha256 or [])}
+        self._pins = {_normalize_pin(p) for p in (cfg.pinned_spki_sha256 or [])}
         self._cv_token: tuple[str, datetime] | None = None
         self.last_server_time: str | None = None
 
@@ -142,13 +162,13 @@ class DeviceApi:
         der = ssl_obj.getpeercert(binary_form=True) if ssl_obj is not None else None
         if not der:
             raise PinMismatch("Không đọc được chứng chỉ server để kiểm tra ghim")
-        from cryptography import x509
-        from cryptography.hazmat.primitives import serialization
-
-        spki = x509.load_der_x509_certificate(der).public_key().public_bytes(
-            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-        if hashlib.sha256(spki).hexdigest() not in self._pins:
+        if spki_pin_of(der) not in self._pins:
             raise PinMismatch("Chứng chỉ server không khớp chứng chỉ đã ghim, từ chối kết nối")
+
+    def check_pin_der(self, der: bytes | None) -> None:
+        """Dùng cho WebSocket: kiểm tra chứng chỉ của kết nối đã mở."""
+        if self._pins and (not der or spki_pin_of(der) not in self._pins):
+            raise PinMismatch("Chứng chỉ server (WebSocket) không khớp chứng chỉ đã ghim")
 
     def _send(self, method: str, path: str, *, auth: str | None = None, json=None, headers=None,
               params=None) -> httpx.Response:
@@ -178,10 +198,14 @@ class DeviceApi:
             raise _parse_error(resp)
         return resp
 
+    def access_token(self) -> str:
+        return self._access_token()
+
     def _access_token(self) -> str:
         with self._lock:
             exp = self._secrets.get("access_expires_at")
-            if not self._secrets.get("access_token") or not exp or _iso_to_dt(exp) - timedelta(seconds=60) < datetime.now(timezone.utc):
+            # Làm mới khi còn dưới 2 phút (agent-sync-protocol §4)
+            if not self._secrets.get("access_token") or not exp or _iso_to_dt(exp) - timedelta(seconds=120) < datetime.now(timezone.utc):
                 self.refresh()
             return self._secrets["access_token"]
 

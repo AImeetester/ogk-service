@@ -23,13 +23,15 @@ lọc web bằng DNS proxy 127.0.0.1:53, đồng bộ với OGK-Server, và cung
 | `domain_filter.py` | Quyết định lọc tên miền theo `precedence`, nhóm phân loại, miễn chặn, SafeSearch, chặn DoH |
 | `dns_proxy.py` | DNS proxy UDP+TCP tại 127.0.0.1 và ::1 |
 | `app_blocker.py` | Chặn ứng dụng theo tên .exe và SHA-256, ghi app_start / app_stop |
+| `ws_client.py` | WebSocket tới server: lệnh khẩn < 5 giây, chính sách mới áp ngay, heartbeat khi đang kết nối |
+| `exemption_baseline.json` | Danh sách miễn chặn nhúng trong bộ cài (bản sao từ Contract Pack), dùng khi chưa có chính sách |
 | `tray_ipc.py` | HTTP cục bộ cho Tray (đặc tả IPC v0.7) |
 | `transparency.py` | Đổi lịch sử chính sách của server sang "Bố mẹ đã thay đổi gì" |
 | `db_cache.py` | SQLite (WAL) trong ProgramData: hàng đợi sự kiện, chính sách đã ký, giờ đã dùng, lệnh đã làm |
 | `dpapi_store.py` | Token thiết bị lưu bằng DPAPI phạm vi máy; ACL thư mục chỉ SYSTEM/Administrators |
 | `win_platform.py` | Đổi/khôi phục DNS card mạng, tắt DoH của Chrome/Edge/Firefox, đọc người dùng phiên console |
 | `install.ps1`, `uninstall.ps1` | Bộ cài: chép exe, ghi cấu hình, cài Service + Recovery, Tray tự chạy (HKLM Run) |
-| `tests/` | 25 test chạy trên mọi hệ điều hành với server giả theo contract |
+| `tests/` | 34 test: server giả theo contract, server WebSocket giả, và bộ golden vectors của Contract Pack (`tests/contract/`) |
 
 ## Các quyết định cần bảo vệ khi vấn đáp
 
@@ -40,7 +42,7 @@ lọc web bằng DNS proxy 127.0.0.1:53, đồng bộ với OGK-Server, và cung
 | Chống chỉnh đồng hồ | Đồng hồ tin cậy = `server_time` + monotonic; mất mạng thì không cho lùi quá mốc đã lưu | Lùi giờ Windows 3 tiếng không đổi "hôm nay", không đổi số đã dùng |
 | Đếm giờ thực | Chỉ đếm khi phiên không khóa và có thao tác trong 300 giây; mỗi nhịp tối đa 10 giây | Service ở Session 0 không đọc được thao tác của trẻ, nên Tray gửi `idle_sec` |
 | Khóa máy | Tray gọi `LockWorkStation()`; Service quyết định | Service ở Session 0 không khóa được màn hình người dùng. Màn hình khóa chuẩn không chặn chức năng khẩn cấp của HĐH (NT6) |
-| DNS lúc máy khóa | Không chặn thêm | Nếu chặn, agent mất đường nhận lệnh UNLOCK |
+| Lúc khóa (lệnh khóa, ngoài giờ, hết hạn mức) | DNS chặn mọi trang trừ miễn chặn (đúng precedence của contract); kết nối của agent tới server luôn được phép; **không** tắt hàng loạt ứng dụng | Màn hình đã khóa bằng LockWorkStation; tắt ứng dụng làm trẻ mất bài dở. Agent vẫn phải nhận được lệnh UNLOCK |
 | DoH (Phụ lục) | Chặn các điểm cuối DoH phổ biến, trả NXDOMAIN cho `use-application-dns.net`, tắt DoH bằng chính sách HKLM của Chrome/Edge/Firefox | Không để trình duyệt vượt DNS proxy |
 
 ## Chạy test (Linux, macOS hoặc Windows)
@@ -57,7 +59,8 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt pyinstaller
 pyinstaller --onefile --name OGKAgentService --hidden-import win32timezone ^
-  --collect-data publicsuffixlist --collect-data tzdata ^
+  --collect-data publicsuffixlist --collect-data tzdata --collect-submodules websockets ^
+  --add-data "exemption_baseline.json;." ^
   --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto ^
   --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.lifespan.on win_service.py
 ```
@@ -82,11 +85,10 @@ Log: `C:\ProgramData\OGK\Logs\agent_service.log`. Thử nhanh không cài Servic
 | Lọc DNS, tên miền con | `nslookup sub.example-game.com` trả NXDOMAIN; Tray hiện lý do |
 | SafeSearch | `nslookup www.google.com` trả CNAME `forcesafesearch.google.com` |
 | Lùi đồng hồ 3 giờ | Đổi giờ Windows: thời gian còn lại không tăng |
-| Lệnh khẩn | Dashboard "Khóa ngay" (hiện qua heartbeat ≤ 60 giây; WebSocket < 5 giây đang làm) |
+| Lệnh khẩn dưới 5 giây | Dashboard "Khóa ngay": máy khóa ngay qua WebSocket (log có `WebSocket`); rút mạng thì nhận qua heartbeat REST khi có mạng lại |
 
 ## Còn lại
 
-- **WebSocket** (`wss://.../device/ws`) để lệnh khẩn dưới 5 giây và chính sách mới ngay lập tức: chờ `websocket-protocol.md` trong Contract Pack.
-- Đối chiếu cấu trúc tài liệu chính sách đã ký với `agent-sync-protocol.md` §5 và chạy golden vectors (`policy.py` đang đọc theo nhiều cách đặt tên).
+- Ghim chứng chỉ cho `api.openguardkids.com`: cần Sang đưa pin chính thức (SHA-256 base64 của SPKI, bản hiện tại + dự phòng) để điền vào `pinned_spki_sha256` trong `agent_config.json`. Chưa có pin thì agent chỉ kiểm tra CA và tên miền.
 - Báo chặn nhầm **ứng dụng**: server v1.8.0 chưa có `BLOCKED_APP`, Service giữ lại (trạng thái `held`).
-- Xin 30/60 phút: server luôn cộng 15 phút (`GRANT_EXTRA_TIME`), Service dùng `grant_minutes` nếu server gửi.
+- Xin 30/60 phút: server luôn cộng 15 phút (`GRANT_EXTRA_TIME`), Service dùng `grant_minutes` server gửi.

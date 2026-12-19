@@ -70,17 +70,30 @@ class FakeServer:
         self.commands.append(c)
         return c
 
+    def document(self):
+        """Tài liệu chính sách đúng schema ogk.policy/1 (agent-sync-protocol §5)."""
+        c = self.content
+        lists = {"GAMING": ["example-game.com"], "EDUCATION": ["hocmai.vn"], "SOCIAL_NETWORKING": ["facebook.com"],
+                 "ENTERTAINMENT": ["youtube.com"], "AGE_INAPPROPRIATE": ["adult.example.test"], "UNCLASSIFIED": []}
+        return {
+            "schema": "ogk.policy/1", "device_id": self.device_id, "child_id": self.child_id,
+            "effective_revision": self.revision,
+            "source": {"policy_id": self.policy_id, "scope": "CHILD", "version": self.revision},
+            "classification_revision": 1, "exemption_revision": 1, "issued_at": iso(self.now),
+            "time_zone": "Asia/Ho_Chi_Minh",
+            "screen_time": {"weekday_quota_min": c["weekday_quota_min"], "weekend_quota_min": c["weekend_quota_min"],
+                            "warning_thresholds_min": [10, 5, 1], "grace_period_sec": 60,
+                            "schedule_slots": c["schedule_slots"]},
+            "applications": c["applications"], "domains": c["domains"],
+            "categories": {k: {"action": v, "domains": lists[k]} for k, v in c["categories"].items()},
+            "safesearch_enabled": c["safesearch_enabled"],
+            "exemptions": [{"kind": "DOMAIN", "value": "tongdai111.vn", "include_subdomains": True, "purpose": "EMERGENCY"}],
+            "precedence": ["EXEMPTION", "LOCK_COMMAND", "SCHEDULE_OR_QUOTA", "ALLOW_RULE", "BLOCK_RULE",
+                           "CATEGORY_BLOCK", "DEFAULT_ALLOW"],
+        }
+
     def signed_policy(self):
-        doc = {"device_id": self.device_id, "child_id": self.child_id, "policy_id": self.policy_id,
-               "effective_revision": self.revision, "time_zone": "Asia/Ho_Chi_Minh",
-               "precedence": ["EXEMPTION", "LOCK_COMMAND", "SCHEDULE_OR_QUOTA", "ALLOW_RULE", "BLOCK_RULE",
-                              "CATEGORY_BLOCK", "DEFAULT_ALLOW"],
-               "content": self.content,
-               "exemptions": [{"label": "Tổng đài 111", "purpose": "Bảo vệ trẻ em", "domain": "tongdai111.vn"}],
-               "category_domains": {"GAMING": ["example-game.com"], "EDUCATION": ["hocmai.vn"],
-                                    "SOCIAL_NETWORKING": ["facebook.com"], "ENTERTAINMENT": ["youtube.com"],
-                                    "AGE_INAPPROPRIATE": ["adult.example.test"]}}
-        raw = json.dumps(doc, separators=(",", ":"), sort_keys=True).encode()
+        raw = json.dumps(self.document(), separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
         sig = self.key.sign(raw)
         if self.tamper_next_policy:
             raw = raw.replace(b'"weekday_quota_min":', b'"weekday_quota_min":9', 1)

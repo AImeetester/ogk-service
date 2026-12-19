@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from config import IS_WINDOWS
 from db_cache import utc_now_iso
 from device_api import ApiError, DeviceApi, NetworkError
-from domain_filter import normalize_domain, registrable_domain
+from domain_filter import normalize_domain
 from transparency import to_rule_changes
 
 log = logging.getLogger("ogk.ipc")
@@ -141,9 +141,7 @@ class TrayIPCBridge:
             "subject": subject, "minutes": body.minutes, "note": body.note,
             "status": "queued", "created_at": utc_now_iso(),
         })
-        ev_subject = "ogktray.exe" if body.type == "more_time" else (
-            subject if subject.endswith(".exe") else registrable_domain(subject))
-        self.runner.record_event("unlock_request", ev_subject)
+        self.runner.record_event("unlock_request", "")   # contract v1.4.1: subject rỗng
         if self.sync is not None:
             self.sync.wake()
         return JSONResponse(status_code=202, content={"request_id": local_id, "status": "queued"})

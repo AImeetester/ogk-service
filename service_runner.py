@@ -19,12 +19,19 @@ from datetime import datetime
 
 from app_blocker import AppBlocker, ProcessWatcher
 from db_cache import LocalCacheDB
-from domain_filter import DomainPolicyFilter
+from domain_filter import DomainPolicyFilter, LockState
 from policy import EffectivePolicy
 from time_tracker import IDLE_THRESHOLD_SEC, ScreenTimeTracker, TrustedClock, get_tz, iso_z
 
 EVENT_TYPES = {"app_start", "app_stop", "domain_query", "blocked_app", "blocked_domain",
                "quota_warning", "locked", "unlock_request", "override_granted"}
+# Contract v1.4.1: các loại này có subject rỗng "" (hoặc tên .exe với locked / quota_warning)
+EMPTY_SUBJECT_OK = {"quota_warning", "locked", "unlock_request", "override_granted"}
+
+
+def _reportable_domain(subject: str) -> bool:
+    """Chỉ ghi sự kiện cho tên miền Internet thật (bỏ localhost, tra ngược .arpa, tên mạng nội bộ)."""
+    return "." in subject and not subject.endswith((".arpa", ".local", ".lan", ".internal", ".localdomain"))
 
 
 class AgentRunner:
@@ -121,7 +128,9 @@ class AgentRunner:
         return self.clock.now()
 
     def record_event(self, etype: str, subject: str, duration_sec: int = 0) -> None:
-        if etype not in EVENT_TYPES or not self.enrolled or not self.policy.policy_id or not subject:
+        if etype not in EVENT_TYPES or not self.enrolled or not self.policy.policy_id:
+            return
+        if not subject and etype not in EMPTY_SUBJECT_OK:
             return
         now = self.now()
         ev = {"ts": iso_z(now), "device_id": self.device_id, "child_id": self.child_id, "type": etype,
@@ -149,12 +158,15 @@ class AgentRunner:
     def evaluate_domain(self, qname: str):
         with self._lock:
             active = self.enrolled and not self.paused and self.applies_to_this_user()
-            decision = self.domain_filter.evaluate(qname)
+            reason = self.snapshot.get("lock_reason") if self.snapshot.get("should_lock") else None
+            lock = LockState(lock_command=self.command_locked and active,
+                             schedule_or_quota=active and reason in ("outside_allowed_schedule", "daily_quota_exhausted"))
+            decision = self.domain_filter.evaluate(qname, lock)
         if not active and decision.action == "block" and decision.rule not in ("DOH", "INTERNAL"):
             # Tạm dừng (Tray tắt, tài khoản phụ huynh): không chặn web theo luật của trẻ.
             decision.action = "allow"
             return decision
-        if active and decision.rule != "INTERNAL":
+        if active and decision.rule != "INTERNAL" and _reportable_domain(decision.subject):
             if decision.action == "block" and decision.notify:
                 if not self._throttled(("bd", decision.subject), 30):
                     self.record_event("blocked_domain", decision.subject)
@@ -181,7 +193,7 @@ class AgentRunner:
             if ctype == "GRANT_EXTRA_TIME":
                 minutes = int(grant_minutes or 15)
                 self.tracker.add_extra(now, minutes * 60)
-                self.record_event("override_granted", "ogktray.exe")
+                self.record_event("override_granted", "")
                 remaining = self.tracker.remaining_quota(now)
                 self.notify({"type": "time_added", "remaining_sec": remaining, "set_by": "parent",
                              "minutes": minutes})
@@ -222,12 +234,12 @@ class AgentRunner:
 
             for ev in t["events"]:
                 if ev["type"] == "quota_warning":
-                    self.record_event("quota_warning", "ogktray.exe")
+                    self.record_event("quota_warning", "")
                     self.notify({"type": "quota_warning", "remaining_sec": ev["remaining_sec"]})
 
             prev_lock = self.snapshot.get("should_lock")
             if t["should_lock"] and not prev_lock:
-                self.record_event("locked", "ogktray.exe")
+                self.record_event("locked", "")
                 self.notify({"type": "locked", "reason": t["lock_reason"]})
 
             self.snapshot = {"enrolled": True, "applies_to_this_user": True, "remaining_sec": t["remaining_sec"],

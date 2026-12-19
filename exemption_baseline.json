@@ -1,0 +1,12 @@
+{
+  "schema": "ogk.exemption-baseline/1",
+  "description": "Mandatory exempted resources (FR-038). This single source is seeded by migration 0004 (T107) and embedded in the agent installer as the fallback used when no valid policy document is available (agent-sync-protocol.md §5 rule 6).",
+  "content_status": "PLACEHOLDER: neutral reserved domains (.example, RFC 2606) for development and tests. The production list of real educational and emergency resources must be curated and approved by the project owner before deployment.",
+  "revision": 1,
+  "resources": [
+    { "kind": "DOMAIN", "value": "emergency.example", "include_subdomains": true, "purpose": "EMERGENCY", "label": "Emergency services (placeholder)" },
+    { "kind": "DOMAIN", "value": "helpline.example", "include_subdomains": true, "purpose": "EMERGENCY", "label": "Child helpline (placeholder)" },
+    { "kind": "DOMAIN", "value": "education.example", "include_subdomains": true, "purpose": "EDUCATION", "label": "School learning portal (placeholder)" },
+    { "kind": "DOMAIN", "value": "library.example", "include_subdomains": true, "purpose": "EDUCATION", "label": "Digital library (placeholder)" }
+  ]
+}
