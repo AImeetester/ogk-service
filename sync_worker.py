@@ -85,7 +85,12 @@ class ServerSync:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            self.step()
+            try:
+                self.step()
+            except Exception:
+                # Lỗi bất ngờ (ví dụ server đổi định dạng) không được làm chết luồng đồng bộ.
+                log.exception("Lỗi không mong đợi trong luồng đồng bộ")
+                self._retry_at = time.monotonic() + 30
             self._wake.wait(timeout=1.0)
             self._wake.clear()
 
@@ -187,12 +192,16 @@ class ServerSync:
         status, signed, etag = self.api.get_policy(self.store.kv_get("policy_etag"))
         if status == 304 or not signed:
             return False
+        doc = None
         try:
             _, doc = verify_signed_policy(signed, self.api.public_key, self.api.device_id,
                                           applied_revision=self.runner.policy.revision)
             policy = EffectivePolicy.from_document(doc, signed["effective_revision"])
-        except PolicyRejected as exc:
+        except (PolicyRejected, KeyError, TypeError, ValueError) as exc:
             log.warning("Từ chối chính sách: %s", exc)
+            if not isinstance(exc, PolicyRejected):
+                # Chữ ký đúng nhưng không đọc được nội dung: ghi các khóa cấp 1 để đối chiếu Contract Pack.
+                log.warning("Các khóa trong tài liệu chính sách: %s", sorted(doc) if isinstance(doc, dict) else "?")
             return False
         self.store.save_policy(signed["effective_revision"], signed["document"], signed["signature"],
                                signed.get("signing_key_id"))
