@@ -187,6 +187,10 @@ class AgentRunner:
                 self.store.kv_set("command_locked", True)
                 # Cập nhật ngay trạng thái trả cho Tray, không chờ nhịp 2 giây kế tiếp (lệnh khẩn < 5 giây)
                 if not self.paused:
+                    if not self.snapshot.get("should_lock"):
+                        # Báo Tray ngay (nhịp run_once sau sẽ thấy đã khóa nên không báo lại lần hai)
+                        self.record_event("locked", "")
+                        self.notify({"type": "locked", "reason": "parent_lock"})
                     self.snapshot = {**self.snapshot, "should_lock": True, "lock_reason": "parent_lock",
                                      "grace_remaining_sec": None, "state": "LOCKED"}
                 return "EXECUTED", None

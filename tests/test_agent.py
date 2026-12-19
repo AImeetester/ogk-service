@@ -208,6 +208,8 @@ def test_commands_lock_unlock_grant_dedupe_expiry(env):
     env.sync.heartbeat()
     assert env.runner.command_locked and env.srv.results[lock["command_id"]]["outcome"] == "EXECUTED"
     assert env.advance(2)["lock_reason"] == "parent_lock"
+    locked_notes = [n for n in env.bridge.pop_notices() if n["type"] == "locked"]
+    assert len(locked_notes) == 1 and locked_notes[0]["reason"] == "parent_lock"   # báo Tray đúng một lần
     # Lệnh tới lại (server chưa thấy result) -> không làm lần hai
     env.srv.results.pop(lock["command_id"])
     env.sync.heartbeat()
