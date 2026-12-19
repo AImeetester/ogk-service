@@ -281,12 +281,21 @@ def test_child_requests_flow(env):
     assert env.ipc("requests", {"type": "more_time", "minutes": 15, "extra": 1}).status_code == 400
     env.ipc("requests", {"type": "wrong_block", "subject": "m.Wikipedia.org", "minutes": None, "note": None})
     env.ipc("requests", {"type": "wrong_block", "subject": "scratch.exe", "minutes": None, "note": None})
+    env.srv.supports_blocked_app = False       # server cũ (v1.8.0): báo ứng dụng được giữ lại, không báo trẻ bị từ chối
     env.sync.submit_child_requests()
     types = sorted((x["type"], x["domain"]) for x in env.srv.requests.values())
     assert types == [("ADDITIONAL_TIME", None), ("BLOCKED_SITE", "m.wikipedia.org")]
     held = env.store.list_child_requests(("held",))
     assert held and held[0]["subject"] == "scratch.exe"
+    assert not [n for n in env.bridge.pop_notices() if n["type"] == "request_answered"]
+    env.srv.supports_blocked_app = True        # server đã deploy v1.9.0: lần thử lại gửi được
+    env.sync.submit_child_requests(retry_held=True)
+    apps = [x for x in env.srv.requests.values() if x["type"] == "BLOCKED_APP"]
+    assert len(apps) == 1 and apps[0]["executable"] == "scratch.exe"
+    assert not env.store.list_child_requests(("held",))
     for req in env.srv.requests.values():
+        if req["type"] == "BLOCKED_APP":
+            continue
         req["status"] = "APPROVED" if req["type"] == "ADDITIONAL_TIME" else "REJECTED"
         req["decision_note"] = "Ok con" if req["type"] == "ADDITIONAL_TIME" else None
     env.sync.poll_child_requests()

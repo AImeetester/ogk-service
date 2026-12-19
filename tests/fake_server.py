@@ -54,6 +54,7 @@ class FakeServer:
         self.requests: dict[str, dict] = {}
         self.history: list[dict] = []
         self.calls: list[str] = []
+        self.supports_blocked_app = True     # False = server v1.8.0 (chưa có BLOCKED_APP)
 
     # ------------------------------------------------------------ helpers
     def set_policy(self, **changes):
@@ -192,14 +193,16 @@ class FakeServer:
                 return httpx.Response(200, json={"child_id": self.child_id, "display_name": "Bé An",
                                                  "device_id": self.device_id, "time_zone": "Asia/Ho_Chi_Minh"})
             if path == "/child-view/requests" and req.method == "POST":
-                if set(body) - {"type", "domain"}:
+                if set(body) - {"type", "domain", "executable"} or (
+                        body.get("type") == "BLOCKED_APP" and not self.supports_blocked_app):
                     return err(422, "VALIDATION_FAILED")
                 pending = [r for r in self.requests.values() if r["type"] == body["type"] and r["status"] == "PENDING"]
                 if len(pending) >= 3:
                     return err(409, "TOO_MANY_PENDING_REQUESTS")
                 rid = str(uuid.uuid4())
                 self.requests[rid] = {"id": rid, "child_id": self.child_id, "device_id": self.device_id,
-                                      "type": body["type"], "domain": body.get("domain"), "status": "PENDING",
+                                      "type": body["type"], "domain": body.get("domain"),
+                                      "executable": body.get("executable"), "status": "PENDING",
                                       "created_at": iso(self.now), "decision_note": None}
                 return httpx.Response(201, json=self.requests[rid])
             if path == "/child-view/requests":

@@ -120,6 +120,7 @@ class ServerSync:
             self.report_commands()
             self.submit_child_requests()
             if mono - self._last_req_poll >= REQUEST_POLL_SEC:
+                self.submit_child_requests(retry_held=True)
                 self.poll_child_requests()
                 self._last_req_poll = mono
             if mono - self._last_purge >= 3600:
@@ -375,23 +376,29 @@ class ServerSync:
         self.runner.notify({"type": "locked", "reason": "device_revoked"})
 
     # -------------------------------------------------------- yêu cầu của trẻ
-    def submit_child_requests(self) -> None:
+    def submit_child_requests(self, retry_held: bool = False) -> None:
+        """Gửi yêu cầu của trẻ lên server. Báo chặn nhầm ứng dụng là BLOCKED_APP (Contract Pack v1.9.0);
+        server cũ chưa có loại này (422) thì giữ lại ('held') và thử lại mỗi phút, không báo trẻ là bị từ chối."""
         if self.store.kv_get("child_deleted"):
             return
-        for r in self.store.list_child_requests(("queued",)):
+        statuses = ("queued", "held") if retry_held else ("queued",)
+        for r in self.store.list_child_requests(statuses):
+            is_app = bool(r["subject"]) and r["subject"].endswith(".exe")
             if r["type"] == "more_time":
                 body = {"type": "ADDITIONAL_TIME"}
-            elif r["subject"] and not r["subject"].endswith(".exe"):
+            elif is_app:
+                body = {"type": "BLOCKED_APP", "executable": r["subject"]}
+            elif r["subject"]:
                 body = {"type": "BLOCKED_SITE", "domain": normalize_domain(r["subject"])}
             else:
-                # Server v1.8.0 chưa có BLOCKED_APP: giữ lại, không gửi được.
-                self.store.update_child_request(r["local_id"], status="held")
                 continue
             try:
                 res = self.api.child_view_create_request(body, r["idempotency_key"])
                 self.store.update_child_request(r["local_id"], status="submitted", server_id=res.get("id"))
             except ApiError as exc:
-                if exc.status in (409, 422):
+                if is_app and exc.status == 422:
+                    self.store.update_child_request(r["local_id"], status="held")
+                elif exc.status in (409, 422):
                     self.store.update_child_request(r["local_id"], status="denied",
                                                     decision_note=_REQUEST_ERRORS.get(exc.code, "Chưa gửi được yêu cầu"))
                     self._notify_answer(r["local_id"], "denied", _REQUEST_ERRORS.get(exc.code), set_by="system_safety")
