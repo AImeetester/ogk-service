@@ -185,10 +185,17 @@ class AgentRunner:
             if ctype == "LOCK":
                 self.command_locked = True
                 self.store.kv_set("command_locked", True)
+                # Cập nhật ngay trạng thái trả cho Tray, không chờ nhịp 2 giây kế tiếp (lệnh khẩn < 5 giây)
+                if not self.paused:
+                    self.snapshot = {**self.snapshot, "should_lock": True, "lock_reason": "parent_lock",
+                                     "grace_remaining_sec": None, "state": "LOCKED"}
                 return "EXECUTED", None
             if ctype == "UNLOCK":
                 self.command_locked = False
                 self.store.kv_set("command_locked", False)
+                if self.snapshot.get("lock_reason") == "parent_lock":
+                    # Chỉ gỡ khóa do lệnh; nếu đang ngoài giờ/hết hạn mức thì nhịp kế tiếp sẽ khóa lại
+                    self.snapshot = {**self.snapshot, "should_lock": False, "lock_reason": None, "state": "ACTIVE"}
                 return "EXECUTED", None
             if ctype == "GRANT_EXTRA_TIME":
                 minutes = int(grant_minutes or 15)
