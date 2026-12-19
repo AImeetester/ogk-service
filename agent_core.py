@@ -12,7 +12,7 @@ from dns_proxy import LocalDNSProxy
 from dpapi_store import lock_down_data_dir
 from service_runner import AgentRunner
 from sync_worker import ServerSync, load_cached_policy
-from time_tracker import TrustedClock
+from time_tracker import CLOCK_TAMPER_THRESHOLD_SEC, TrustedClock
 from tray_ipc import TrayIPCBridge, TrayIPCServerThread
 from ws_client import WsClient
 import win_platform
@@ -55,6 +55,7 @@ class AgentCore:
         self.dns: LocalDNSProxy | None = None
         self._stop = threading.Event()
         self._dns_redirected = False
+        self._clock_tampered = False
 
     # ------------------------------------------------------------------ DNS
     def _start_dns(self) -> None:
@@ -105,9 +106,40 @@ class AgentCore:
         elif event_type in (win_platform.WTS_SESSION_LOGON, win_platform.WTS_SESSION_LOGOFF):
             self.runner.set_session_state(user=win_platform.active_console_user() or "", locked=False)
 
+    def refresh_session(self) -> None:
+        """Mỗi nhịp đọc lại người đang ở trước màn hình và màn hình có khóa không (sự kiện có thể sai/thiếu
+        khi chuyển tài khoản: thiếu "mở khóa", hoặc phiên khác chạy ngầm báo "khóa")."""
+        user = win_platform.active_console_user()
+        locked = win_platform.console_session_locked()
+        if locked is None:
+            self.runner.set_session_state(user=user or "")
+        else:
+            self.runner.set_session_state(user=user or "", locked=locked)
+
+    def check_clock(self) -> None:
+        """F1: phát hiện giờ Windows bị chỉnh lệch (lùi hoặc tiến) quá 2 phút so với đồng hồ tin cậy
+        (giờ server + đồng hồ đơn điệu). Thời gian còn lại không đổi vì Service không dùng giờ Windows;
+        ở đây chỉ ghi nhận sự việc: nhật ký agent và bảng kv "clock_tamper_log" (90 lần gần nhất)."""
+        skew = self.clock.wall_skew_sec()
+        if skew is None:
+            return
+        tampered = abs(skew) > CLOCK_TAMPER_THRESHOLD_SEC
+        if tampered and not self._clock_tampered:
+            huong = "lùi" if skew < 0 else "tiến"
+            log.warning("Phát hiện giờ Windows bị chỉnh %s %d giây so với giờ tin cậy; hạn mức không đổi",
+                        huong, int(abs(skew)))
+            ghi = self.store.kv_get("clock_tamper_log") or []
+            ghi.append({"at": self.clock.now().isoformat(), "skew_sec": int(skew)})
+            self.store.kv_set("clock_tamper_log", ghi[-90:])
+        elif not tampered and self._clock_tampered:
+            log.info("Giờ Windows đã khớp lại với giờ tin cậy")
+        self._clock_tampered = tampered
+
     def run_forever(self) -> None:
         while not self._stop.is_set():
             try:
+                self.refresh_session()
+                self.check_clock()
                 self.runner.run_once()
             except Exception:
                 log.exception("Lỗi trong nhịp thực thi")

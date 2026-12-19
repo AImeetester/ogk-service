@@ -469,3 +469,84 @@ def test_config_reads_file_with_bom(tmp_path):
     p = tmp_path / "agent_config.json"
     p.write_bytes(b"\xef\xbb\xbf" + b'{"child_windows_user": "BeAn"}')
     assert load_config(p).child_windows_user == "BeAn"
+
+
+def test_refresh_session_clears_stale_lock(monkeypatch):
+    """Sự kiện "khóa" từ phiên khác không được làm máy trẻ ngừng đếm giờ mãi: mỗi nhịp đọc lại từ Windows."""
+    import agent_core
+    import win_platform
+
+    class R:
+        def __init__(self):
+            self.calls = []
+
+        def set_session_state(self, user=None, locked=None):
+            self.calls.append((user, locked))
+
+    core = agent_core.AgentCore.__new__(agent_core.AgentCore)
+    core.runner = R()
+    monkeypatch.setattr(win_platform, "active_console_user", lambda: "BeAn")
+    monkeypatch.setattr(win_platform, "console_session_locked", lambda: False)
+    core.refresh_session()
+    assert core.runner.calls[-1] == ("BeAn", False)
+    monkeypatch.setattr(win_platform, "console_session_locked", lambda: None)
+    core.refresh_session()
+    assert core.runner.calls[-1] == ("BeAn", None)
+
+
+def test_warning_not_lost_while_inactive(env):
+    """Mốc cảnh báo vượt qua lúc trẻ không dùng máy (khóa màn hình) thì báo khi trẻ quay lại, không mất."""
+    env.enroll()
+    env.srv.set_policy(weekday_quota_min=6, weekend_quota_min=6, schedule_slots="1" * 336)
+    env.sync.heartbeat()
+    env.advance(30)
+    env.bridge.pop_notices()                       # bỏ cảnh báo 10 phút (quota chỉ 6 phút)
+    env.advance(65)                                # vượt mốc 5 phút khi đang dùng -> có cảnh báo
+    assert "quota_warning" in [n["type"] for n in env.bridge.pop_notices()]
+    env.runner.set_session_state(locked=True)
+    env.advance(200)                               # khóa máy: không đếm, không báo
+    assert "quota_warning" not in [n["type"] for n in env.bridge.pop_notices()]
+    env.runner.set_session_state(locked=False)
+    env.advance(220)                               # quay lại dùng, vượt mốc 1 phút -> có cảnh báo
+    assert "quota_warning" in [n["type"] for n in env.bridge.pop_notices()]
+
+
+def test_background_account_tray_ignored(env):
+    """Tray của tài khoản chạy ngầm (Admin) không được làm Service ngừng đếm hay lấy mất thông báo của trẻ."""
+    env.enroll()
+    env.srv.set_policy(schedule_slots="1" * 336)
+    env.sync.heartbeat()
+    env.runner.set_session_state(user="BeAn")
+    env.runner.notify({"type": "quota_warning", "remaining_sec": 300})
+    other = env.ipc("heartbeat", {"windows_user": "Admin", "idle_sec": 9999}).json()
+    assert other["notices"] == [] and other["applies_to_this_user"] is False
+    assert env.runner.tray_idle_sec != 9999
+    mine = env.ipc("heartbeat", {"windows_user": "BeAn", "idle_sec": 0}).json()
+    assert [n["type"] for n in mine["notices"]] == ["quota_warning"]
+
+
+def test_clock_rollback_detected_and_logged(tmp_path):
+    """Lùi giờ Windows 3 giờ: ghi nhận một lần (nhật ký + kv), không đổi hạn mức."""
+    import agent_core
+    from db_cache import LocalCacheDB
+
+    class FakeClock:
+        skew = -3 * 3600.0
+
+        def wall_skew_sec(self):
+            return self.skew
+
+        def now(self):
+            return datetime(2026, 12, 20, tzinfo=timezone.utc)
+
+    core = agent_core.AgentCore.__new__(agent_core.AgentCore)
+    core.store = LocalCacheDB(tmp_path / "c.db")
+    core.clock = FakeClock()
+    core._clock_tampered = False
+    core.check_clock()
+    core.check_clock()                          # vẫn lệch: không ghi thêm
+    assert len(core.store.kv_get("clock_tamper_log")) == 1
+    assert core.store.kv_get("clock_tamper_log")[0]["skew_sec"] == -10800
+    core.clock.skew = 1.0
+    core.check_clock()
+    assert core._clock_tampered is False

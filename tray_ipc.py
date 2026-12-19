@@ -61,6 +61,10 @@ def _err(status: int, code: str, message: str, **extra) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message, **extra}})
 
 
+def _short_user(name: str) -> str:
+    return name.split("\\")[-1].strip().lower()
+
+
 class TrayIPCBridge:
     def __init__(self, runner, api: DeviceApi, store, sync=None):
         self.runner = runner
@@ -99,6 +103,14 @@ class TrayIPCBridge:
 
     # ------------------------------------------------------------- heartbeat
     def heartbeat(self, body: HeartbeatIn) -> dict:
+        # Mỗi tài khoản đang đăng nhập đều có một Tray (kể cả tài khoản chạy ngầm khi chuyển tài khoản).
+        # Chỉ Tray của người đang ngồi trước màn hình (Service tự đọc qua WTS) được báo "còn sống", gửi số giây
+        # rảnh và nhận thông báo. Nếu không, Tray của tài khoản chạy ngầm (rảnh lâu) làm Service lúc đếm lúc
+        # không, và "lấy mất" thông báo cảnh báo của trẻ.
+        foreground = self.runner.session_user
+        if foreground and body.windows_user and _short_user(body.windows_user) != _short_user(foreground):
+            return {"enrolled": bool(self.api.enrolled), "applies_to_this_user": False, "remaining_sec": None,
+                    "should_lock": False, "lock_reason": None, "grace_remaining_sec": None, "notices": []}
         self.runner.on_tray_heartbeat(body.windows_user, body.idle_sec)
         s = self.runner.snapshot
         return {

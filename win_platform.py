@@ -37,6 +37,35 @@ def active_console_user() -> str | None:
         return None
 
 
+def console_session_locked() -> bool | None:
+    """Phiên đang ở trước màn hình có đang khóa không, đọc thẳng từ Windows mỗi nhịp.
+
+    Không chỉ dựa vào sự kiện khóa/mở khóa: khi có nhiều tài khoản cùng đăng nhập (chuyển tài khoản),
+    phiên của tài khoản khác chạy ngầm cũng gửi sự kiện "khóa", làm Service tưởng máy trẻ đang khóa và
+    ngừng đếm giờ. Màn hình khóa của Windows là tiến trình LogonUI.exe chạy trong phiên đang ở trước màn hình.
+    Trả None nếu không đọc được (giữ trạng thái cũ)."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        import psutil
+        import win32ts
+
+        sid = win32ts.WTSGetActiveConsoleSessionId()
+        if sid == 0xFFFFFFFF:
+            return True          # không ai ở trước màn hình
+        for p in psutil.process_iter(["name"]):
+            if (p.info.get("name") or "").lower() == "logonui.exe":
+                try:
+                    if win32ts.ProcessIdToSessionId(p.pid) == sid:
+                        return True
+                except Exception:
+                    continue
+        return False
+    except Exception:
+        log.exception("Không đọc được trạng thái khóa của phiên console")
+        return None
+
+
 # ----------------------------------------------------------------- PowerShell
 def _ps(script: str, timeout: int = 30) -> str:
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],

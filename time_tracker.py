@@ -213,7 +213,7 @@ class ScreenTimeTracker:
         remaining = quota_left if sched_left is None else min(quota_left, sched_left)
 
         events: list[dict] = []
-        if slot_ok and not command_locked:
+        if slot_ok and not command_locked and active:   # chỉ báo khi trẻ đang dùng máy, kẻo mất cảnh báo
             for mark in self.policy.warning_marks_sec:
                 if 0 < remaining <= mark and mark not in self._fired:
                     # Chỉ báo mốc nhỏ nhất vừa vượt qua (máy bật lại khi còn 2 phút thì báo mốc 5, không báo cả 10)
