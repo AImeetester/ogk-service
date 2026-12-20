@@ -261,7 +261,7 @@ class AgentRunner:
         # Quét tiến trình ngoài khóa (psutil có thể chậm)
         if mono - self._last_scan >= 2.0:
             self._last_scan = mono
-            res = self.watcher.scan(mono, self.session_user or self.child_windows_user or None,
+            res = self.watcher.scan(mono, self.child_windows_user or self.session_user or None,
                                     enforce=not self.snapshot["should_lock"])
             for name in res["started"]:
                 self.record_event("app_start", name)

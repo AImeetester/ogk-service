@@ -550,3 +550,32 @@ def test_clock_rollback_detected_and_logged(tmp_path):
     core.clock.skew = 1.0
     core.check_clock()
     assert core._clock_tampered is False
+
+
+def test_process_watcher_counts_app_once_by_name(monkeypatch):
+    """Nhiều tiến trình cùng tên (Edge) chỉ tính một lần; chỉ đóng sổ khi tiến trình cuối cùng tắt."""
+    import app_blocker
+    from app_blocker import ProcessWatcher
+
+    class P:
+        def __init__(self, pid, name, user="PC\\BeAn"):
+            self.info = {"pid": pid, "name": name, "exe": None, "username": user}
+
+    procs = []
+    monkeypatch.setattr(app_blocker.psutil, "process_iter", lambda attrs: list(procs))
+
+    class NoBlock:
+        def evaluate(self, name, exe):
+            return type("D", (), {"action": "allow"})()
+
+    w = ProcessWatcher(NoBlock())
+    procs[:] = [P(1, "msedge.exe"), P(2, "msedge.exe"), P(3, "msedge.exe"), P(9, "code.exe", "PC\\Admin")]
+    r = w.scan(0.0, "BeAn", enforce=True)
+    assert r["started"] == ["msedge.exe"]          # không tính tiến trình của tài khoản khác
+    procs[:] = [P(2, "msedge.exe")]
+    r = w.scan(60.0, "BeAn", enforce=True)
+    assert r["stopped"] == []                       # còn một tiến trình Edge
+    procs[:] = []
+    r = w.scan(100.0, "BeAn", enforce=True)
+    assert r["stopped"] == [{"name": "msedge.exe", "duration_sec": 100}]
+    assert w.stop_all(200.0) == []

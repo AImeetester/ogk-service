@@ -139,7 +139,10 @@ class ProcessWatcher:
 
     def __init__(self, blocker: AppBlocker):
         self.blocker = blocker
-        self._running: dict[int, tuple[str, float]] = {}   # pid -> (tên exe, monotonic lúc thấy)
+        # Một ứng dụng thường chạy nhiều tiến trình cùng tên (Edge ~10, bản PyInstaller 2).
+        # Tính thời lượng theo TÊN: mở khi tiến trình đầu tiên xuất hiện, đóng khi tiến trình cuối cùng biến mất.
+        self._running: dict[int, str] = {}       # pid -> tên exe
+        self._open: dict[str, float] = {}        # tên exe -> monotonic lúc mở
 
     def scan(self, mono: float, session_user: str | None, enforce: bool) -> dict:
         started, stopped, blocked = [], [], []
@@ -161,18 +164,25 @@ class ProcessWatcher:
                         seen.discard(pid)
                         continue
             if pid not in self._running and name not in BACKGROUND_EXE:
-                self._running[pid] = (name, mono)
-                started.append(name)
+                self._running[pid] = name
+                if name not in self._open:
+                    self._open[name] = mono
+                    started.append(name)
         for pid in list(self._running):
             if pid not in seen:
-                name, t0 = self._running.pop(pid)
+                del self._running[pid]
+        alive = set(self._running.values())
+        for name in list(self._open):
+            if name not in alive:
+                t0 = self._open.pop(name)
                 stopped.append({"name": name, "duration_sec": int(max(0, mono - t0))})
         return {"started": started, "stopped": stopped, "blocked": blocked}
 
     def stop_all(self, mono: float) -> list[dict]:
         """Khi tạm dừng (Tray tắt, đổi ngày): đóng sổ mọi ứng dụng đang mở để thời lượng không cộng dồn sai."""
-        out = [{"name": n, "duration_sec": int(max(0, mono - t0))} for n, t0 in self._running.values()]
+        out = [{"name": n, "duration_sec": int(max(0, mono - t0))} for n, t0 in self._open.items()]
         self._running.clear()
+        self._open.clear()
         return out
 
 
