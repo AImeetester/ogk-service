@@ -579,3 +579,27 @@ def test_process_watcher_counts_app_once_by_name(monkeypatch):
     r = w.scan(100.0, "BeAn", enforce=True)
     assert r["stopped"] == [{"name": "msedge.exe", "duration_sec": 100}]
     assert w.stop_all(200.0) == []
+
+
+def test_process_watcher_no_tracking_while_child_not_using(monkeypatch):
+    """Máy khóa hoặc con không ngồi máy: vẫn chặn được nhưng không tính thời lượng ứng dụng."""
+    import app_blocker
+    from app_blocker import ProcessWatcher
+
+    class P:
+        def __init__(self, pid, name):
+            self.info = {"pid": pid, "name": name, "exe": None, "username": "PC\\BeAn"}
+
+    procs = [P(1, "onedrivestandalone.exe")]
+    monkeypatch.setattr(app_blocker.psutil, "process_iter", lambda attrs: list(procs))
+
+    class NoBlock:
+        def evaluate(self, name, exe):
+            return type("D", (), {"action": "allow"})()
+
+    w = ProcessWatcher(NoBlock())
+    r = w.scan(0.0, "BeAn", enforce=True, track=False)
+    assert r["started"] == [] and r["stopped"] == []
+    r = w.scan(3600.0, "BeAn", enforce=True, track=True)    # con mở khóa, bắt đầu tính từ đây
+    assert r["started"] == ["onedrivestandalone.exe"]
+    assert w.stop_all(3660.0) == [{"name": "onedrivestandalone.exe", "duration_sec": 60}]

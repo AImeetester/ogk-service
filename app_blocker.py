@@ -144,7 +144,8 @@ class ProcessWatcher:
         self._running: dict[int, str] = {}       # pid -> tên exe
         self._open: dict[str, float] = {}        # tên exe -> monotonic lúc mở
 
-    def scan(self, mono: float, session_user: str | None, enforce: bool) -> dict:
+    def scan(self, mono: float, session_user: str | None, enforce: bool, track: bool = True) -> dict:
+        """track=False: vẫn chặn nhưng không tính thời lượng (máy khóa, con không ngồi máy)."""
         started, stopped, blocked = [], [], []
         seen: set[int] = set()
         for proc in psutil.process_iter(["pid", "name", "exe", "username"]):
@@ -163,7 +164,7 @@ class ProcessWatcher:
                     if killed:
                         seen.discard(pid)
                         continue
-            if pid not in self._running and name not in BACKGROUND_EXE:
+            if track and pid not in self._running and name not in BACKGROUND_EXE:
                 self._running[pid] = name
                 if name not in self._open:
                     self._open[name] = mono

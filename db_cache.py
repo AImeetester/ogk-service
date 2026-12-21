@@ -190,7 +190,7 @@ class LocalCacheDB:
         with self._conn() as c:
             apps = c.execute(
                 """SELECT subject, SUM(duration_sec) AS s FROM events_queue
-                   WHERE local_date = ? AND type = 'app_stop' GROUP BY subject ORDER BY s DESC LIMIT 10""",
+                   WHERE local_date = ? AND type = 'app_stop' AND subject <> 'ogktray.exe' GROUP BY subject ORDER BY s DESC LIMIT 10""",
                 (local_date,),
             ).fetchall()
             doms = c.execute(

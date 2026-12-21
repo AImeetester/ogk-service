@@ -236,6 +236,8 @@ class AgentRunner:
             active = (not self.paused) and (not self.session_locked) and idle <= IDLE_THRESHOLD_SEC
             t = self.tracker.tick(now, mono, active=active, command_locked=self.command_locked)
 
+            # Chỉ tính thời lượng ứng dụng khi con đang thật sự dùng máy (không khóa, không rảnh, chưa hết giờ)
+            self._track_apps = active and not t["should_lock"]
             if self.paused:
                 self.snapshot = {"enrolled": True, "applies_to_this_user": applies,
                                  "remaining_sec": t["remaining_sec"] if applies else None,
@@ -261,8 +263,12 @@ class AgentRunner:
         # Quét tiến trình ngoài khóa (psutil có thể chậm)
         if mono - self._last_scan >= 2.0:
             self._last_scan = mono
+            track = getattr(self, "_track_apps", False)
+            if not track:
+                for s in self.watcher.stop_all(mono):
+                    self.record_event("app_stop", s["name"], s["duration_sec"])
             res = self.watcher.scan(mono, self.child_windows_user or self.session_user or None,
-                                    enforce=not self.snapshot["should_lock"])
+                                    enforce=not self.snapshot["should_lock"], track=track)
             for name in res["started"]:
                 self.record_event("app_start", name)
             for s in res["stopped"]:
