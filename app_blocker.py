@@ -41,6 +41,17 @@ BACKGROUND_EXE = PROTECTED_EXE | {
     "asusoptimizationstartuptask.exe", "asussoftwaremanageragent.exe", "asusswitch.exe",
     "msedgewebview2.exe", "nissrv.exe", "securityhealthhost.exe", "dataexchangehost.exe",
     "useroobebroker.exe", "ai.exe", "ogktray.exe",
+    # Đo thêm trên máy thật chiều 21/12 (chạy suốt phiên dù trẻ không mở; khớp danh sách của Dashboard)
+    "copilotapp.exe", "copilotapp_proxy.exe", "filecoauth.exe", "sdxhelper.exe", "esrv.exe",
+    "runonce.exe", "rundll32.exe", "pickerhost.exe", "opushutil.exe", "devicecensus.exe",
+    "platform_experiences_helper.exe", "systemsettingsbroker.exe", "bdeuisrv.exe",
+    "storedesktopextension.exe", "gamebarpresencewriter.exe", "gamebarftserver.exe",
+    "microsoftedgeupdate.exe", "onedrive.sync.service.exe", "onedrivelauncher.exe",
+    "logi_download_assistant.exe",
+    # driver và phần mềm đi kèm máy (Realtek, Brother, Intel, Asus)
+    "rtkauduservice64.exe", "rtkuwp.exe", "brctrlcntr.exe", "brlogrx.exe", "brccuxsys.exe",
+    "brccboot.exe", "brstmonw.exe", "intelgraphicssoftware.exe", "intelgraphicssoftware.overlay.exe",
+    "asussplendid.exe", "asushotkey.exe",
 }
 
 

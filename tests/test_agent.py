@@ -614,3 +614,15 @@ def test_day_summary_hides_background_processes(tmp_path):
                           "type": "app_stop", "subject": name, "duration_sec": sec, "policy_id": "p"}, "2026-12-21")
     names = [a["name"] for a in db.day_summary("2026-12-21")["top_apps"]]
     assert names == ["mspaint.exe"]
+
+
+def test_day_summary_hides_drivers_seen_on_real_machine(tmp_path):
+    """Driver Realtek/Brother/Intel và copilotapp không hiện trong 'Hôm nay con đã dùng gì' (khớp Dashboard)."""
+    from db_cache import LocalCacheDB
+    db = LocalCacheDB(tmp_path / "c.db")
+    for name, sec in (("rtkauduservice64.exe", 9000), ("brlogrx.exe", 9000), ("copilotapp.exe", 9000),
+                      ("intelgraphicssoftware.exe", 9000), ("msedge.exe", 8000), ("calculatorapp.exe", 600)):
+        db.enqueue_event({"ts": "2026-12-21T06:00:00.000Z", "device_id": "d", "child_id": "c",
+                          "type": "app_stop", "subject": name, "duration_sec": sec, "policy_id": "p"}, "2026-12-21")
+    names = [a["name"] for a in db.day_summary("2026-12-21")["top_apps"]]
+    assert names == ["msedge.exe", "calculatorapp.exe"]
