@@ -89,6 +89,12 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+
+def _background_exe() -> frozenset:
+    """Tiến trình nền không hiện trong 'Hôm nay con đã dùng gì' (kể cả dữ liệu ghi trước bản sửa)."""
+    from app_blocker import BACKGROUND_EXE  # nhập muộn để tránh vòng lặp import
+    return frozenset(BACKGROUND_EXE)
+
 class LocalCacheDB:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
@@ -190,7 +196,7 @@ class LocalCacheDB:
         with self._conn() as c:
             apps = c.execute(
                 """SELECT subject, SUM(duration_sec) AS s FROM events_queue
-                   WHERE local_date = ? AND type = 'app_stop' AND subject <> 'ogktray.exe' GROUP BY subject ORDER BY s DESC LIMIT 10""",
+                   WHERE local_date = ? AND type = 'app_stop' AND subject <> 'ogktray.exe' GROUP BY subject ORDER BY s DESC LIMIT 60""",
                 (local_date,),
             ).fetchall()
             doms = c.execute(
@@ -203,7 +209,8 @@ class LocalCacheDB:
                 (local_date,),
             ).fetchone()[0]
         return {
-            "top_apps": [{"name": r["subject"], "used_sec": int(r["s"] or 0)} for r in apps],
+            "top_apps": [{"name": r["subject"], "used_sec": int(r["s"] or 0)}
+                         for r in apps if r["subject"] not in _background_exe()][:10],
             "top_domains": [{"domain": r["subject"], "count": int(r["n"])} for r in doms],
             "blocked_count": int(blocked),
         }

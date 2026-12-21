@@ -603,3 +603,14 @@ def test_process_watcher_no_tracking_while_child_not_using(monkeypatch):
     r = w.scan(3600.0, "BeAn", enforce=True, track=True)    # con mở khóa, bắt đầu tính từ đây
     assert r["started"] == ["onedrivestandalone.exe"]
     assert w.stop_all(3660.0) == [{"name": "onedrivestandalone.exe", "duration_sec": 60}]
+
+
+def test_day_summary_hides_background_processes(tmp_path):
+    """Màn hình của trẻ không hiện tiến trình nền, kể cả số liệu đã ghi trước bản sửa."""
+    from db_cache import LocalCacheDB
+    db = LocalCacheDB(tmp_path / "c.db")
+    for name, sec in (("shellhost.exe", 1380), ("mspaint.exe", 120), ("ogktray.exe", 50000)):
+        db.enqueue_event({"ts": "2026-12-21T06:00:00.000Z", "device_id": "d", "child_id": "c",
+                          "type": "app_stop", "subject": name, "duration_sec": sec, "policy_id": "p"}, "2026-12-21")
+    names = [a["name"] for a in db.day_summary("2026-12-21")["top_apps"]]
+    assert names == ["mspaint.exe"]

@@ -32,6 +32,15 @@ BACKGROUND_EXE = PROTECTED_EXE | {
     "useroobebroker.exe", "searchprotocolhost.exe", "searchfilterhost.exe", "msedgewebview2.exe",
     "crashpad_handler.exe", "python.exe", "pythonw.exe", "phoneexperiencehost.exe", "gamebar.exe",
     "openconsole.exe", "windowsterminal.exe", "audiodg.exe", "wmiprvse.exe", "onedrive.exe",
+    # Tiến trình nền của Windows và nhà sản xuất máy, chạy suốt phiên dù trẻ không mở (đo trên máy thật 21/12)
+    "defendersessionhelper.exe", "shellhost.exe", "ipf_helper.exe", "widgetboard.exe",
+    "crossdeviceservice.exe", "crossdeviceresume.exe", "microsoftstartfeedprovider.exe",
+    "copilotapphost.exe", "onedrivestandaloneupdater.exe", "windowspackagemanagerserver.exe",
+    "softlandingtask.exe", "userinit.exe", "identity_helper.exe", "startmenuexperiencehost.exe",
+    "shellexperiencehost.exe", "searchhost.exe", "lockapp.exe", "searchapp.exe",
+    "asusoptimizationstartuptask.exe", "asussoftwaremanageragent.exe", "asusswitch.exe",
+    "msedgewebview2.exe", "nissrv.exe", "securityhealthhost.exe", "dataexchangehost.exe",
+    "useroobebroker.exe", "ai.exe", "ogktray.exe",
 }
 
 
